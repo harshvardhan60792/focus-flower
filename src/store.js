@@ -51,3 +51,9 @@ export function importAll(text) {
   saveSessions([...have.values()].sort((a, b) => a.date - b.date));
   return data.sessions.length;
 }
+
+// Live (unfinished) session autosave, so a reload / crash doesn't lose it.
+const LKEY = 'focusflower.live.v1';
+export const saveLive = (obj) => { try { localStorage.setItem(LKEY, JSON.stringify(obj)); } catch { /* storage full */ } };
+export const loadLive = () => { try { return JSON.parse(localStorage.getItem(LKEY)); } catch { return null; } };
+export const clearLive = () => localStorage.removeItem(LKEY);

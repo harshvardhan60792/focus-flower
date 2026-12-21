@@ -30,7 +30,15 @@ use **Garden → Export backup** to keep a copy.
 | Tired | % time eyes closed (PERCLOS), yawns, blink rate | sustained 20 s |
 | Phone in hand | COCO-SSD "cell phone" in 2 of last 4 checks | 3-4 s |
 
+## Working in the background
+- Timing uses real clock time and runs in a Web Worker (`src/ticker.worker.js`), so it stays accurate when the tab is hidden.
+- Tab title and icon show the timer and your state. Desktop notifications fire for breaks, eye breaks, tiredness and long distractions (allow them when asked).
+- **Pop-out widget** (button or key `W`, Chrome/Edge 116+): small always-on-top window with the flower, timer and Pause / Break / Finish.
+- The live session autosaves every 5 s; after a reload you can Resume, Finish & recall, or Discard.
+- If another app (Zoom/Meet) takes the camera, time stops counting as focused until you press Retry camera.
+
 ## Files
+- `src/ticker.worker.js`, `src/widget.js`: background ticker and the pop-out widget
 - `src/detector.js`: webcam focus detection
 - `src/flower.js`: the particle flower
 - `src/main.js`: screens, timer, recall, garden

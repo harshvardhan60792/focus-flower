@@ -195,3 +195,15 @@ h2 { font-family: var(--serif); font-weight: 400; font-size: 34px; margin: 0; }
   .mirrorBox { width: 150px; right: 12px; top: 120px; bottom: auto; }
   #mirror { width: 150px; height: 112px; }
 }
+
+/* Background-use additions */
+.resume { margin-top: 22px; max-width: 460px; gap: 12px; }
+.resume b { font-family: var(--serif); font-weight: 400; font-size: 18px; }
+.resume .row { display: flex; gap: 8px; flex-wrap: wrap; }
+.tipline { color: var(--muted); margin: 10px 0 0; line-height: 1.4; }
+.camNotice {
+  position: absolute; top: 180px; left: 50%; transform: translateX(-50%); max-width: 440px; text-align: center;
+  padding: 14px 18px; border-radius: 16px; background: rgba(40, 22, 22, .88); border: 1px solid var(--bad);
+  display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.45; z-index: 3;
+}
+.status.unknown i, .status.camBusy i { background: var(--muted); box-shadow: none; }

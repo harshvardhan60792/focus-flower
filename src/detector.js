@@ -30,12 +30,19 @@ export class FocusDetector {
   constructor(video) {
     this.video = video;
     this.profile = PROFILES.screen;
-    this.ready = false;
+    this.modelsReady = false;   // face (and phone) models loaded; kept across sessions
+    this.camOn = false;         // camera stream currently live
+    this.camError = null;       // 'busy' | 'ended' when the camera is unusable (e.g. a meeting app has it)
+    this.phoneEnabled = true;
+    this.onCamLost = null;
     this.reset();
   }
 
+  // True when we can actually run detection on fresh frames.
+  get ready() { return this.modelsReady && this.camOn && !this.camError; }
+
   reset() {
-    this.calib = { n: 0, ear: 0, yaw: 0, pitch: 0, done: false };
+    this.calib = { n: 0, t: 0, ear: 0, yaw: 0, pitch: 0, done: false };
     this.timers = { away: 0, look: 0, down: 0, phone: 0, closed: 0, yawn: 0 };
     this.closedHist = [];   // [time, closed] for PERCLOS over last 60 s
     this.blinks = [];       // blink timestamps
@@ -44,53 +51,102 @@ export class FocusDetector {
     this.eyeWasClosed = false;
     this.eyeClosedAt = 0;
     this.last = performance.now();
+    this.lastVT = -1; this.vtAt = performance.now();
     this.state = 'calibrating';
     this.metrics = {};
   }
 
   setProfile(name) { this.profile = PROFILES[name] || PROFILES.screen; }
 
-  async start(onStatus = () => {}) {
-    onStatus('Opening camera…');
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: 640, height: 480, facingMode: 'user' }, audio: false,
-    });
-    this.stream = stream;
-    this.video.srcObject = stream;
-    await this.video.play();
+  setPhone(on) { this.phoneEnabled = !!on; }
 
-    onStatus('Loading face model…');
-    const fileset = await FilesetResolver.forVisionTasks(new URL('wasm', document.baseURI).href);
-    const opts = (delegate) => ({
-      baseOptions: { modelAssetPath: FACE_MODEL, delegate },
-      runningMode: 'VIDEO', numFaces: 1,
-    });
-    try { this.face = await FaceLandmarker.createFromOptions(fileset, opts('GPU')); }
-    catch { this.face = await FaceLandmarker.createFromOptions(fileset, opts('CPU')); }
-
-    onStatus('Loading phone model…');
-    try {
-      await tf.ready();
-      this.phoneModel = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
-    } catch (e) {
-      console.warn('Phone detection unavailable', e);
-    }
-    this.ready = true;
+  // Opens the camera (if needed) and loads models (only once). Safe to call every session.
+  async start({ phone = true, onStatus = () => {} } = {}) {
+    this.phoneEnabled = phone;
+    await this.openCamera(onStatus);
+    await this.loadModels(onStatus);
     onStatus('');
   }
 
-  stop() {
-    this.stream?.getTracks().forEach((t) => t.stop());
-    this.stream = null;
-    this.ready = false;
+  async openCamera(onStatus = () => {}) {
+    this.camError = null;
+    if (this.camOn && this.stream?.getVideoTracks().some((t) => t.readyState === 'live')) return;
+    onStatus('Opening camera…');
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: 640, height: 480, facingMode: 'user' }, audio: false,
+      });
+    } catch (err) {
+      // Camera held by another app (Zoom, Meet, ...)
+      this.camError = ['NotReadableError', 'TrackStartError', 'AbortError'].includes(err.name) ? 'busy' : 'missing';
+      throw err;
+    }
+    this.stream = stream;
+    this.track = stream.getVideoTracks()[0];
+    this.track.addEventListener('ended', () => {
+      this.camOn = false; this.camError = 'ended';
+      this.onCamLost?.();
+    });
+    this.video.srcObject = stream;
+    await this.video.play();
+    this.camOn = true;
+    this.lastVT = -1; this.vtAt = performance.now();
   }
 
-  // Call every animation frame. Returns { state, fatigue, metrics }.
+  async loadModels(onStatus = () => {}) {
+    if (!this.face) {
+      onStatus('Loading face model…');
+      const fileset = await FilesetResolver.forVisionTasks(new URL('wasm', document.baseURI).href);
+      const opts = (delegate) => ({
+        baseOptions: { modelAssetPath: FACE_MODEL, delegate },
+        runningMode: 'VIDEO', numFaces: 1,
+      });
+      try { this.face = await FaceLandmarker.createFromOptions(fileset, opts('GPU')); }
+      catch { this.face = await FaceLandmarker.createFromOptions(fileset, opts('CPU')); }
+    }
+    if (this.phoneEnabled && !this.phoneModel && !this.phoneFailed) {
+      onStatus('Loading phone model…');
+      try {
+        await tf.ready();
+        this.phoneModel = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+      } catch (e) {
+        this.phoneFailed = true;
+        console.warn('Phone detection unavailable', e);
+      }
+    }
+    this.modelsReady = true;
+  }
+
+  // Stops the camera only. Models stay loaded so the next session starts fast.
+  stop() {
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = null; this.track = null;
+    this.camOn = false;
+  }
+
+  // Call from the ticker (~5 Hz is enough). Returns { state, fatigue, metrics }.
   update() {
     const now = performance.now();
-    const dt = Math.min(0.5, (now - this.last) / 1000);
+    if (this.camError || (this.camOn && this.track && (this.track.readyState === 'ended' || this.track.muted))) {
+      // Camera taken by another app: don't pretend we can see you.
+      if (!this.camError && this.track?.readyState === 'ended') this.camError = 'ended';
+      this.state = this.camError ? 'camBusy' : 'unknown';
+      this.last = now;
+      return this.snapshot();
+    }
+    if (!this.ready) return this.snapshot();
+    if (now - this.last < 150) return this.snapshot();   // at most ~6 runs per second
+    const dt = Math.min(1, (now - this.last) / 1000);    // real elapsed time, robust at 5 Hz
     this.last = now;
-    if (!this.ready || this.video.readyState < 2) return this.snapshot();
+
+    // Frozen frames (stream stalled): never count them as "focused".
+    const vt = this.video.currentTime;
+    if (vt !== this.lastVT) { this.lastVT = vt; this.vtAt = now; }
+    if (this.video.readyState < 2 || now - this.vtAt > 2500) {
+      this.state = 'unknown';
+      return this.snapshot();
+    }
 
     const res = this.face.detectForVideo(this.video, now);
     const lm = res.faceLandmarks?.[0];
@@ -115,8 +171,8 @@ export class FocusDetector {
       // Calibration: first ~3 s of looking at the screen sets your personal baseline.
       const C = this.calib;
       if (!C.done) {
-        C.n++; C.ear += e; C.yaw += yaw; C.pitch += pitch;
-        if (C.n >= 90) {
+        C.n++; C.t += dt; C.ear += e; C.yaw += yaw; C.pitch += pitch;
+        if (C.t >= 3 && C.n >= 8) {
           C.ear /= C.n; C.yaw /= C.n; C.pitch /= C.n; C.done = true;
         }
         this.state = 'calibrating';
@@ -148,17 +204,18 @@ export class FocusDetector {
       T.look = T.down = T.closed = 0;
     }
 
-    // Phone check ~ every 0.7 s (heavier model)
-    if (this.phoneModel && !this.phoneBusy && now - (this.phoneAt || 0) > 700) {
+    // Phone check every 3 s (heavier model, can be turned off)
+    if (this.phoneEnabled && this.phoneModel && !this.phoneBusy && now - (this.phoneAt || 0) > 3000) {
       this.phoneBusy = true; this.phoneAt = now;
       this.phoneModel.detect(this.video, 6, 0.45).then((preds) => {
         const p = preds.find((x) => x.class === 'cell phone');
         this.phoneHits.push(p ? 1 : 0);
-        if (this.phoneHits.length > 4) this.phoneHits.shift();
+        if (this.phoneHits.length > 3) this.phoneHits.shift();
         m.phoneBox = p ? p.bbox : null;
       }).catch(() => {}).finally(() => { this.phoneBusy = false; });
     }
-    const phoneSeen = this.phoneHits.reduce((a, b) => a + b, 0) >= 2;
+    if (!this.phoneEnabled) this.phoneHits = [];
+    const phoneSeen = this.phoneHits.reduce((a, b) => a + b, 0) >= 2;   // 2 of last 3 checks
     T.phone = phoneSeen ? T.phone + dt : 0;
 
     // Rolling windows
@@ -184,7 +241,7 @@ export class FocusDetector {
     // Decide state (most serious first)
     const P = this.profile;
     if (T.away > P.away) this.state = 'away';
-    else if (T.phone > P.phone) this.state = 'phone';
+    else if (T.phone > Math.max(0, P.phone - 3)) this.state = 'phone';  // already smoothed by 2-of-3 checks
     else if (T.closed > 1.5) this.state = 'sleepy';
     else if (T.look > P.look) this.state = 'lookingAway';
     else if (T.down > P.look + P.allowDown) this.state = 'lookingAway';

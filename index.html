@@ -24,6 +24,7 @@
       <h1>Grow a flower<br />from what you <em>remember</em>.</h1>
       <p class="sub">A study timer that notices when you drift, suggests breaks when you're tired,
         and turns the points you recall into petals.</p>
+      <div id="resumeCard" class="panel resume hidden"></div>
     </div>
     <form id="setup" class="panel">
       <label>Topic
@@ -61,6 +62,7 @@
 
       <div class="toggles">
         <label class="tog"><input type="checkbox" id="useCam" checked /> <span>Webcam focus check</span></label>
+        <label class="tog"><input type="checkbox" id="usePhone" checked /> <span>Phone detection</span></label>
         <label class="tog"><input type="checkbox" id="eyeBreak" checked /> <span>20-20-20 eye breaks</span></label>
         <label class="tog"><input type="checkbox" id="nudgeSound" checked /> <span>Nudge sounds</span></label>
       </div>
@@ -79,6 +81,7 @@
       <div id="phase" class="phase">Focus</div>
       <div id="clock" class="clock">25:00</div>
       <div id="round" class="muted small"></div>
+      <p id="widgetTip" class="tipline small hidden"></p>
       <div class="stats">
         <div><b id="focusedTxt">0m</b><span>focused</span></div>
         <div><b id="scoreTxt">100%</b><span>focus score</span></div>
@@ -88,12 +91,18 @@
         <button id="pauseBtn" class="ghost">Pause</button>
         <button id="breakBtn" class="ghost">Take break</button>
         <button id="noiseBtn" class="ghost" title="Pink noise">🔈 Noise</button>
+        <button id="popBtn" class="ghost" title="Always-on-top mini widget (W)">🗗 Pop-out widget</button>
         <button id="endBtn" class="primary">Finish &amp; recall</button>
       </div>
     </div>
 
     <div id="status" class="status focused"><i></i><span>Focused</span></div>
     <div id="nudge" class="nudge hidden"></div>
+    <div id="camNotice" class="camNotice hidden">
+      <b>Camera busy / in a meeting?</b>
+      <span>Another app seems to be using your camera. Focus time isn't counted until it's back.</span>
+      <button class="primary" id="retryCam">Retry camera</button>
+    </div>
 
     <div class="mirrorBox" id="mirrorBox">
       <canvas id="mirror" width="240" height="180"></canvas>

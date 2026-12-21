@@ -1,9 +1,10 @@
 import { Flower, PALETTES } from './flower.js';
 import { FocusDetector } from './detector.js';
 import { setNoise, chime } from './audio.js';
+import { openWidget, widgetSupported } from './widget.js';
 import {
   loadSessions, addSession, updateSession, deleteSession, dueAt, wiltOf,
-  loadSettings, saveSettings, exportAll, importAll, INTERVALS,
+  loadSettings, saveSettings, exportAll, importAll, INTERVALS, saveLive, loadLive, clearLive,
 } from './store.js';
 
 const $ = (s) => document.querySelector(s);
@@ -23,16 +24,22 @@ const linesOf = (t) => t.split('\n').map((l) => l.replace(/^[-*•\d.)\s]+/, '')
 const bg = $('#bg');
 const ctx = bg.getContext('2d');
 let W = 0, H = 0, DPR = 1;
+const bgCache = document.createElement('canvas');   // radial vignette, redrawn only on resize
 function resize() {
   DPR = Math.min(2, window.devicePixelRatio || 1);
   W = innerWidth; H = innerHeight;
   bg.width = W * DPR; bg.height = H * DPR;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  bgCache.width = bg.width; bgCache.height = bg.height;
+  const g = bgCache.getContext('2d');
+  const grd = g.createRadialGradient(bg.width / 2, bg.height * 0.55, 0, bg.width / 2, bg.height * 0.55, Math.max(bg.width, bg.height) * 0.75);
+  grd.addColorStop(0, '#120e18'); grd.addColorStop(1, '#050408');
+  g.fillStyle = grd; g.fillRect(0, 0, bg.width, bg.height);
 }
 addEventListener('resize', resize);
 resize();
 
-const settings = { type: 'screen', mode: 'pomodoro', focusMin: 25, breakMin: 5, rounds: 2, useCam: true, eyeBreak: true, nudgeSound: true, ...loadSettings() };
+const settings = { type: 'screen', mode: 'pomodoro', focusMin: 25, breakMin: 5, rounds: 2, useCam: true, usePhone: true, eyeBreak: true, nudgeSound: true, ...loadSettings() };
 
 // What the background shows
 const scene = {
@@ -52,8 +59,10 @@ function go(name) {
   if (screen === 'session' && name !== 'session' && S.active) {
     if (!confirm('Leave this session? Your progress will be lost.')) return;
     stopSession();
+    clearLive();
   }
   screen = name;
+  if (!S.active && name !== 'session') setIdleChrome();
   $$('.screen').forEach((el) => el.classList.toggle('hidden', el.id !== name));
   if (name === 'home') showHome();
   if (name === 'garden') showGarden();
@@ -100,9 +109,11 @@ function showHome() {
   const topics = [...new Set(loadSessions().map((s) => s.topic))];
   $('#topics').innerHTML = topics.map((t) => `<option value="${esc(t)}">`).join('');
   for (const k of ['focusMin', 'breakMin', 'rounds']) $('#' + k).value = settings[k];
-  for (const k of ['useCam', 'eyeBreak', 'nudgeSound']) $('#' + k).checked = settings[k];
+  for (const k of ['useCam', 'usePhone', 'eyeBreak', 'nudgeSound']) $('#' + k).checked = settings[k];
   updateModeHint();
   updateDueBadge();
+  showResumeCard();
+  setIdleChrome();
 }
 function updateDueBadge() {
   const n = loadSessions().filter((s) => dueAt(s) <= Date.now()).length;
@@ -115,20 +126,26 @@ $('#setup').addEventListener('submit', (e) => {
   Object.assign(settings, {
     type: typeChips.get(), mode: modeChips.get(),
     focusMin: +$('#focusMin').value || 25, breakMin: +$('#breakMin').value || 5, rounds: +$('#rounds').value || 1,
-    useCam: $('#useCam').checked, eyeBreak: $('#eyeBreak').checked, nudgeSound: $('#nudgeSound').checked,
+    useCam: $('#useCam').checked, usePhone: $('#usePhone').checked, eyeBreak: $('#eyeBreak').checked, nudgeSound: $('#nudgeSound').checked,
   });
   saveSettings(settings);
   startSession($('#topic').value.trim() || 'Study', $('#goal').value.trim());
 });
 
 // ---------- SESSION ----------
+// Timing is wall-clock based (Date.now()) and driven by a Web Worker ticker, so it stays
+// accurate when the tab is hidden. requestAnimationFrame is only used for drawing.
 const S = { active: false };
 const video = $('#cam');
 let detector = null;
+let widget = null;                 // Document Picture-in-Picture widget, if open
+const GAP_MS = 3000;               // a tick this late = page was suspended / computer slept
+const TICK_MS = 200;               // ticker period (also gives ~5 detections per second)
 
 const STATUS_TEXT = {
   focused: 'Focused', away: 'Away from desk', phone: 'Phone in hand', lookingAway: 'Looking away',
   sleepy: 'Eyes closing', calibrating: 'Calibrating: look at your screen', off: 'Camera off: honour mode', paused: 'Paused',
+  unknown: 'Camera not responding', camBusy: 'Camera busy / in a meeting', break: 'On a break',
 };
 const NUDGES = {
   away: 'Your flower is waiting for you 🌱',
@@ -136,73 +153,243 @@ const NUDGES = {
   lookingAway: 'Drifting? Pick the next small step and start it now.',
   sleepy: 'Your eyes are closing. A short break will help more than pushing through.',
 };
+const GOOD = new Set(['focused', 'off']);                       // counts as focused
+const NEUTRAL = new Set(['calibrating', 'unknown', 'camBusy']);  // neither focused nor distracted
 
+const distTotal = () => Object.values(S.dist).reduce((a, b) => a + b, 0);
+const scoreNow = () => { const d = S.focused + distTotal(); return d < 1 ? 100 : Math.round((S.focused / d) * 100); };
+// Shift phase timers forward (used while paused or during an eye break so they don't run down).
+function freeze(ms) { S.phaseStart += ms; if (S.phaseEnd) S.phaseEnd += ms; }
+
+// ----- notifications, tab title, favicon -----
+async function askNotify() {
+  if (!('Notification' in window) || Notification.permission !== 'default') return;
+  if (localStorage.getItem('ff.notifAsked')) return;       // ask once, never nag
+  localStorage.setItem('ff.notifAsked', '1');
+  try { await Notification.requestPermission(); } catch { /* old browsers */ }
+}
+function notify(title, body, tag, force = false) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  if (!force && !(document.hidden || !document.hasFocus())) return;   // you're already looking at it
+  try {
+    const n = new Notification(title, { body, tag, silent: true });
+    n.onclick = () => { window.focus(); n.close(); };
+  } catch { /* some browsers only allow notifications from a service worker */ }
+}
+
+const FAV_COL = {
+  focused: '#5fe0a0', lookingAway: '#ffbe5c', calibrating: '#ffbe5c', phone: '#ff6b6b', away: '#ff6b6b',
+  sleepy: '#7aa8ff', paused: '#a39aa6', off: '#a39aa6', unknown: '#a39aa6', camBusy: '#a39aa6', break: '#8ad6c4', idle: '#ff5c8a',
+};
+const favCache = {};
+let favKey = '';
+function setFavicon(key) {
+  if (key === favKey) return;
+  favKey = key;
+  if (!favCache[key]) {
+    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const g = c.getContext('2d');
+    g.fillStyle = FAV_COL[key] || '#a39aa6';
+    for (let i = 0; i < 6; i++) {                       // six petals + centre = tiny flower
+      const a = (i / 6) * Math.PI * 2;
+      g.beginPath(); g.arc(16 + Math.cos(a) * 9, 16 + Math.sin(a) * 9, 6.5, 0, Math.PI * 2); g.fill();
+    }
+    g.fillStyle = '#1a0710'; g.beginPath(); g.arc(16, 16, 5, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff6ee'; g.beginPath(); g.arc(16, 16, 3, 0, Math.PI * 2); g.fill();
+    favCache[key] = c.toDataURL('image/png');
+  }
+  let link = document.querySelector('link[rel~="icon"]');
+  if (!link) { link = document.createElement('link'); link.rel = 'icon'; document.head.appendChild(link); }
+  link.type = 'image/png'; link.href = favCache[key];
+}
+const statusKey = () => (S.paused ? 'paused' : S.phase === 'break' ? 'break' : S.state);
+function clockText() {
+  const now = S.lastTick;
+  if (S.phase === 'break' || S.phaseEnd) return fmt(Math.ceil((S.phaseEnd - now) / 1000));
+  return fmt(Math.floor((now - S.phaseStart) / 1000));
+}
+function updateChrome() {
+  const k = statusKey();
+  const clock = clockText();
+  document.title = S.paused ? `⏸ Paused · ${clock}`
+    : S.phase === 'break' ? `Break ${clock}`
+      : `${clock} · ${S.mode === 'pomodoro' ? 'Focus' : 'Flow'} · ✿ ${scoreNow()}%`;
+  setFavicon(k);
+}
+function setIdleChrome() { document.title = 'Focus Flower'; setFavicon('idle'); }
+
+// ----- starting, resuming, stopping -----
 async function startSession(topic, goal) {
-  const all = loadSessions();
-  const palette = all.length % PALETTES.length;
-  setAccent(palette);
+  const palette = loadSessions().length % PALETTES.length;
+  const now = Date.now();
+  for (const k of Object.keys(S)) delete S[k];            // fresh state
   Object.assign(S, {
-    active: true, id: 's' + Date.now().toString(36), topic, goal, palette,
-    type: settings.type, mode: settings.mode, cam: settings.useCam,
+    active: true, finishing: false, id: 's' + now.toString(36), topic, goal, palette, seed: now % 100000,
+    type: settings.type, mode: settings.mode, cam: settings.useCam, phone: settings.usePhone,
     focusSec: settings.focusMin * 60, breakSec: settings.breakMin * 60, rounds: settings.rounds,
-    round: 1, phase: 'focus', phaseT: 0, total: 0, focused: 0, paused: false,
+    round: 1, phase: 'focus', phaseStart: now, phaseEnd: null, eyeEnd: 0, lastTick: now,
+    total: 0, focused: 0, unknown: 0, neutral: 0, calibT: 0, paused: false,
     dist: { away: 0, phone: 0, lookingAway: 0, sleepy: 0 }, events: [], cur: null,
     state: settings.useCam ? 'calibrating' : 'off', fatigue: 0, fatiguePeak: 0,
-    sinceEye: 0, eyeT: 0, tiredT: 0, tiredOffered: false, breaks: 0, noise: false,
+    sinceEye: 0, tiredT: 0, tiredOffered: false, breaks: 0, noise: false,
   });
+  S.phaseEnd = S.mode === 'pomodoro' ? now + S.focusSec * 1000 : null;
   S.target = S.mode === 'pomodoro' ? S.focusSec * S.rounds : 50 * 60;
-  scene.flower = new Flower({ seed: Date.now() % 100000, palette, petals: 8 });
-  Object.assign(scene, { growth: 0, health: 1, bloom: 0, wilt: 0, targetWilt: 0, cx: () => W / 2, baseY: () => H * 0.9, scale: 1.05, dim: 1 });
+  askNotify();                                            // we're inside a click: allowed to prompt
+  await bootSession(false);
+}
 
-  $('#sTopic').textContent = topic;
-  $('#sGoal').textContent = goal ? '🎯 ' + goal : '';
+// Shared by new + resumed sessions: builds the UI and starts the ticker / camera.
+async function bootSession(resumed) {
+  setAccent(S.palette);
+  scene.flower = new Flower({ seed: S.seed, palette: S.palette, petals: 8, density: 0.8 });
+  Object.assign(scene, { growth: resumed ? clamp(S.focused / S.target) : 0, health: 1, bloom: 0, wilt: 0, targetWilt: 0, cx: () => W / 2, baseY: () => H * 0.9, scale: 1.05, dim: 1 });
+  $('#sTopic').textContent = S.topic;
+  $('#sGoal').textContent = S.goal ? '🎯 ' + S.goal : '';
   $('#breakBtn').textContent = S.mode === 'pomodoro' ? 'Break now' : 'Take break';
-  $('#noiseBtn').classList.remove('on');
+  $('#noiseBtn').classList.remove('on'); $('#noiseBtn').textContent = '🔈 Noise';
+  $('#pauseBtn').textContent = S.paused ? 'Resume' : 'Pause';
   $('#mirrorBox').classList.toggle('hidden', !S.cam);
   $('#overlay').classList.add('hidden');
+  $('#camNotice').classList.add('hidden');
   hideNudge();
+  initWidgetUi();
   go('session');
+  if (S.phase === 'break') showBreakOverlay();
+  else if (S.eyeEnd) showEyeOverlay();
+  S.shownKey = null; S.noise = false;
+  refresh();
+  startTicker();
+  persist();
+  if (S.cam) await startCamera();
+}
 
-  if (S.cam) {
-    detector ||= new FocusDetector(video);
+async function startCamera() {
+  detector ||= new FocusDetector(video);
+  detector.reset();
+  detector.setProfile(S.type);
+  try {
+    setStatus('calibrating', 'Starting camera…');
+    await detector.start({ phone: S.phone, onStatus: (msg) => msg && setStatus('calibrating', msg) });
     detector.reset();
-    detector.setProfile(S.type);
-    try {
-      setStatus('calibrating', 'Starting camera…');
-      if (!detector.ready) await detector.start((msg) => msg && setStatus('calibrating', msg));
-      detector.reset();
-    } catch (err) {
-      console.error(err);
+  } catch (err) {
+    console.warn('Camera start failed:', err);
+    if (detector.camError === 'busy') {
+      S.retryAt = Date.now();                              // tick() keeps retrying + shows the notice
+      toast('Camera is busy (meeting app?). Retrying in the background.', 4000);
+    } else {
+      detector.stop();
       S.cam = false; S.state = 'off';
       $('#mirrorBox').classList.add('hidden');
       toast('Camera not available, so continuing in honour mode.', 4000);
     }
   }
-  S.lastT = performance.now();
 }
 
+async function retryCamera() {
+  if (!S.active || !S.cam || S.retrying) return;
+  S.retrying = true;
+  try {
+    detector.stop();
+    await detector.start({ phone: S.phone });
+    detector.reset();
+    toast('Camera is back');
+  } catch { /* still busy; tick() tries again in 15 s */ }
+  S.retrying = false; S.retryAt = Date.now();
+}
+$('#retryCam').onclick = () => { S.retryAt = 0; retryCamera(); };
+
+// Tear down camera/ticker. Models stay loaded in `detector` for the next session.
 function stopSession() {
   S.active = false;
+  stopTicker();
   detector?.stop();
   setNoise(false);
+  closeWidget();
+  setIdleChrome();
 }
 
+// ----- the ticker (Web Worker, with setInterval fallback) -----
+let worker = null, fallbackTimer = null;
+function startTicker() {
+  stopTicker();
+  const fallback = () => { worker?.terminate(); worker = null; if (!fallbackTimer) fallbackTimer = setInterval(tick, 250); };
+  try {
+    worker = new Worker(new URL('./ticker.worker.js', import.meta.url), { type: 'module' });
+    worker.onmessage = tick;
+    worker.onerror = fallback;
+    worker.postMessage({ cmd: 'start', ms: TICK_MS });
+  } catch { fallback(); }
+}
+function stopTicker() {
+  if (worker) { worker.postMessage({ cmd: 'stop' }); worker.terminate(); worker = null; }
+  clearInterval(fallbackTimer); fallbackTimer = null;
+}
+
+// ----- autosave / resume -----
+function persist() {
+  if (!(S.active || S.finishing)) return;
+  S.savedAt = Date.now();
+  saveLive({ savedAt: S.savedAt, S });
+}
+addEventListener('pagehide', persist);
+addEventListener('beforeunload', (e) => { if (S.active) { persist(); e.preventDefault(); e.returnValue = ''; } });
+
+const LIVE_MAX_AGE = 12 * 3600 * 1000;
+function showResumeCard() {
+  const el = $('#resumeCard');
+  const live = S.active || S.finishing ? null : loadLive();
+  if (live && (Date.now() - live.savedAt > LIVE_MAX_AGE || !live.S?.id)) { clearLive(); }
+  else if (live) {
+    const ago = Math.max(1, Math.round((Date.now() - live.savedAt) / 60000));
+    el.innerHTML = `<b>Resume session on ${esc(live.S.topic)}?</b>
+      <span class="muted small">${mins(live.S.focused)} focused · saved ${ago < 90 ? ago + ' min' : Math.round(ago / 60) + ' h'} ago</span>
+      <div class="row"><button class="primary" id="rsResume">Resume</button>
+      <button class="ghost" id="rsFinish">Finish &amp; recall</button>
+      <button class="ghost" id="rsDiscard">Discard</button></div>`;
+    el.classList.remove('hidden');
+    $('#rsResume').onclick = () => resumeSession(live, false);
+    $('#rsFinish').onclick = () => resumeSession(live, true);
+    $('#rsDiscard').onclick = () => { clearLive(); el.classList.add('hidden'); };
+    return;
+  }
+  el.classList.add('hidden');
+}
+async function resumeSession(live, finish) {
+  const now = Date.now();
+  const closedFor = now - live.savedAt;                    // time the page was closed doesn't count
+  for (const k of Object.keys(S)) delete S[k];
+  Object.assign(S, live.S, { active: true, retrying: false });
+  S.phaseStart += closedFor;
+  if (S.phaseEnd) S.phaseEnd += closedFor;
+  if (S.eyeEnd) S.eyeEnd += closedFor;
+  S.lastTick = now;
+  $('#resumeCard').classList.add('hidden');
+  if (finish || S.finishing) { S.finishing = false; endSession(); return; }
+  await bootSession(true);
+}
+
+// ----- status / nudge / overlay helpers -----
 function setStatus(state, text) {
   const el = $('#status');
   el.className = 'status ' + state;
   el.querySelector('span').textContent = text || STATUS_TEXT[state] || state;
+  S.shownKey = state;
 }
 function showNudge(html) { const n = $('#nudge'); n.innerHTML = html; n.classList.remove('hidden'); }
 function hideNudge() { $('#nudge').classList.add('hidden'); }
-
 function overlay(html) { $('#overlayCard').innerHTML = html; $('#overlay').classList.remove('hidden'); }
 function closeOverlay() { $('#overlay').classList.add('hidden'); }
 
-$('#pauseBtn').onclick = () => {
+// ----- controls -----
+function togglePause() {
+  if (!S.active) return;
   S.paused = !S.paused;
   $('#pauseBtn').textContent = S.paused ? 'Resume' : 'Pause';
-  if (S.paused) setStatus('paused');
-};
+  S.lastTick = Date.now();
+  refresh(); widget?.update();
+}
+$('#pauseBtn').onclick = togglePause;
 $('#breakBtn').onclick = () => startBreak();
 $('#noiseBtn').onclick = () => {
   S.noise = !S.noise; setNoise(S.noise);
@@ -211,24 +398,33 @@ $('#noiseBtn').onclick = () => {
 };
 $('#endBtn').onclick = () => endSession();
 addEventListener('keydown', (e) => {
-  if (screen === 'session' && e.code === 'Space' && e.target === document.body) { e.preventDefault(); $('#pauseBtn').click(); }
+  if (screen !== 'session' || !S.active || e.target !== document.body) return;
+  if (e.code === 'Space') { e.preventDefault(); $('#pauseBtn').click(); }
+  else if (e.code === 'KeyW' && !e.ctrlKey && !e.metaKey && !e.altKey) toggleWidget();
 });
 
 function closeEvent() {
   if (S.cur) { S.events.push(S.cur); S.cur = null; }
 }
 
-function startBreak() {
+// ----- breaks -----
+function startBreak(at = Date.now(), auto = false) {
   if (S.phase === 'break') return;
   closeEvent();
-  const worked = S.phaseT;
-  S.phase = 'break'; S.phaseT = 0; S.breaks++;
+  S.eyeEnd = 0;
+  const worked = (at - S.phaseStart) / 1000;
+  S.phase = 'break'; S.phaseStart = at; S.breaks++;
   S.breakLen = S.mode === 'pomodoro'
     ? (S.round % 4 === 0 ? S.breakSec * 3 : S.breakSec)
     : clamp(Math.round(worked / 5 / 60), 3, 20) * 60;
+  S.phaseEnd = at + S.breakLen * 1000;
   S.tiredT = 0; S.tiredOffered = false;
   hideNudge();
   if (settings.nudgeSound) chime('soft');
+  if (auto) notify('Focus block done 🌸', `Break started: ${mins(S.breakLen)}. Step away from the screen.`, 'phase');
+  showBreakOverlay();
+}
+function showBreakOverlay() {
   const tips = [
     'Stand up and walk around for a minute',
     'Drink some water',
@@ -239,72 +435,143 @@ function startBreak() {
   overlay(`
     <p class="eyebrow" style="color:var(--good)">Break</p>
     <h3>Rest your brain</h3>
-    <div class="big" id="breakClock">${fmt(S.breakLen)}</div>
+    <div class="big" id="breakClock">${fmt(Math.ceil((S.phaseEnd - S.lastTick) / 1000))}</div>
     <ul>${tips.map((t) => `<li>${t}</li>`).join('')}</ul>
     <p class="small">Quick self-test while you rest: what's one thing you just learned? Say it out loud.</p>
     <button class="ghost" id="skipBreak">Back to focus</button>`);
-  $('#skipBreak').onclick = endBreak;
+  $('#skipBreak').onclick = () => endBreak();
 }
 
-function endBreak() {
+function endBreak(at = Date.now(), auto = false) {
   if (S.phase !== 'break') return;
   closeOverlay();
-  S.phase = 'focus'; S.phaseT = 0;
+  S.phase = 'focus'; S.phaseStart = at;
   if (S.mode === 'pomodoro') S.round++;
   if (S.mode === 'pomodoro' && S.round > S.rounds) { endSession(); return; }
-  if (settings.nudgeSound) chime('soft');
+  S.phaseEnd = S.mode === 'pomodoro' ? at + S.focusSec * 1000 : null;
+  if (settings.nudgeSound) chime(auto ? 'done' : 'soft');
+  if (auto) notify('Break over', 'Back to it. Your flower is waiting 🌱', 'phase');
   detector?.reset();
 }
 
-function eyeBreak() {
-  S.eyeT = 20;
+function startEyeBreak() {
+  S.sinceEye = 0;
+  S.eyeEnd = Date.now() + 20000;
+  showEyeOverlay();
+  notify('20-20-20 eye break', 'Look at something 20 feet away for 20 seconds.', 'eye');
+}
+function showEyeOverlay() {
   overlay(`
     <p class="eyebrow" style="color:var(--sleep)">20-20-20</p>
     <h3>Look 20 feet away</h3>
-    <div class="big" id="eyeClock">20</div>
+    <div class="big" id="eyeClock">${Math.max(0, Math.ceil((S.eyeEnd - S.lastTick) / 1000))}</div>
     <p>Look at something far away for 20 seconds and blink slowly. Your eyes have been working hard.</p>
     <button class="ghost" id="skipEye">Skip</button>`);
-  $('#skipEye').onclick = () => { S.eyeT = 0; closeOverlay(); };
+  $('#skipEye').onclick = () => endEyeBreak(false);
+}
+function endEyeBreak(chimeToo = true) {
+  S.eyeEnd = 0; closeOverlay();
+  if (chimeToo && settings.nudgeSound) chime('soft');
 }
 
-function tick(dt) {
-  if (!S.active || S.paused) return;
-  S.total += dt;
+// ----- the clock -----
+// Reads the camera (only at most ~5x/s inside the detector). Returns a state name.
+function readDetector() {
+  if (!S.cam || !detector) return 'off';
+  const r = detector.update();
+  if (detector.camError) return 'camBusy';
+  if (!detector.ready) return 'calibrating';
+  S.fatigue = r.fatigue;
+  S.fatiguePeak = Math.max(S.fatiguePeak, r.fatigue);
+  return r.state;
+}
 
-  if (S.phase === 'break') {
-    S.phaseT += dt;
-    const c = $('#breakClock'); if (c) c.textContent = fmt(S.breakLen - S.phaseT);
-    if (S.phaseT >= S.breakLen) {
-      if (settings.nudgeSound) chime('done');
-      endBreak();
+function tick() {
+  if (!S.active) return;
+  const now = Date.now();
+  const dtMs = Math.max(0, now - S.lastTick);
+  const gap = dtMs > GAP_MS;
+
+  if (S.paused) { freeze(dtMs); S.lastTick = now; refresh(); widget?.update(); return; }
+
+  // Detection can't have run during a gap: that time is 'unknown' (not focused) unless the camera is off.
+  const det = !gap && S.phase === 'focus' && !S.eyeEnd ? readDetector() : null;
+  const fallbackState = S.cam ? (gap ? 'unknown' : 'calibrating') : 'off';
+  advance(now, () => (gap ? (S.cam ? 'unknown' : 'off') : (det ?? fallbackState)));
+  if (!S.active) return;
+  if (gap) S.sinceEye = 0;
+
+  const dt = dtMs / 1000;
+  if (S.phase === 'focus' && !S.eyeEnd && det) {
+    // camera taken by another app: retry every 15 s
+    if (det === 'camBusy') {
+      if (!S.busy) { S.busy = true; S.retryAt = now; notify('Camera busy', 'Another app (meeting?) is using the camera. Focus time pauses counting.', 'cam'); }
+      if (!S.retrying && now - S.retryAt > 15000) retryCamera();
+    } else S.busy = false;
+
+    // fatigue-aware break suggestion
+    if (S.fatigue > 0.5) S.tiredT += dt; else S.tiredT = Math.max(0, S.tiredT - dt);
+    const longFlow = S.mode === 'flowtime' && (now - S.phaseStart) > 90 * 60000;
+    if (!S.tiredOffered && (S.tiredT > 20 || longFlow) && !S.cur) {
+      S.tiredOffered = true;
+      showNudge(`${longFlow ? 'You\'ve been going for 90 minutes.' : 'You look tired (more eye closing and yawns).'} A break now will make the next block better.<br><button class="primary" id="tiredBreak">Take a break</button>`);
+      $('#tiredBreak').onclick = () => startBreak();
+      notify('Time for a break?', longFlow ? '90 minutes of flow. A rest will help.' : 'Your eyes are closing more and you yawned. A short break will help.', 'tired');
     }
-    return;
   }
 
-  if (S.eyeT > 0) {
-    S.eyeT -= dt;
-    const c = $('#eyeClock'); if (c) c.textContent = Math.ceil(S.eyeT);
-    if (S.eyeT <= 0) { closeOverlay(); if (settings.nudgeSound) chime('soft'); }
-    return; // eye break: no detection, no penalty
+  // 20-20-20 reminder (screen-based study types)
+  if (settings.eyeBreak && S.type !== 'paper' && S.phase === 'focus' && !S.eyeEnd && S.sinceEye >= 20 * 60) startEyeBreak();
+
+  S.lastTick = now;
+  refresh();
+  widget?.update();
+  if (now - (S.savedAt || 0) >= 5000) persist();
+}
+
+// Walks time forward from S.lastTick to `now`, splitting at phase / eye-break boundaries,
+// so a long gap still ends a pomodoro exactly when it should have ended.
+function advance(now, stateOf) {
+  let cur = S.lastTick;
+  for (let i = 0; i < 24 && S.active && cur < now; i++) {
+    if (S.eyeEnd) {                                          // eye break: phase timer is frozen
+      const to = Math.min(now, S.eyeEnd);
+      freeze(to - cur); S.total += (to - cur) / 1000; cur = to;
+      if (cur >= S.eyeEnd) endEyeBreak();
+      continue;
+    }
+    const ends = S.phaseEnd && S.phaseEnd <= now;
+    const to = ends ? Math.max(cur, S.phaseEnd) : now;
+    account((to - cur) / 1000, stateOf());
+    cur = to;
+    if (ends) onPhaseEnd(to);
   }
+  S.lastTick = now;
+}
 
-  S.phaseT += dt;
+function onPhaseEnd(at) {
+  if (S.phase === 'break') { endBreak(at, true); return; }
+  if (S.round >= S.rounds) {
+    if (settings.nudgeSound) chime('done');
+    notify('Session complete 🌸', 'Open Focus Flower to write down what you remember.', 'phase', true);
+    endSession();
+  } else startBreak(at, true);
+}
 
-  // detection
-  let state = 'off';
-  if (S.cam && detector?.ready) {
-    const r = detector.update();
-    state = r.state; S.fatigue = r.fatigue;
-    S.fatiguePeak = Math.max(S.fatiguePeak, r.fatigue);
-  }
-  if (S.cam && !detector?.ready) state = 'calibrating';
-
-  const counting = state === 'focused' || state === 'off' || state === 'calibrating';
-  if (counting) S.focused += dt;
+// Adds `dt` seconds spent in `state` to the right bucket and tracks distraction events.
+function account(dt, state) {
+  if (dt <= 0) return;
+  S.total += dt;
+  if (S.phase !== 'focus') return;
+  S.sinceEye += dt;
+  if (GOOD.has(state)) S.focused += dt;
+  else if (state === 'calibrating') {
+    // calibration counts as focus for the first 10 s only; after that it's neutral
+    if (S.calibT < 10) { S.calibT += dt; S.focused += dt; } else S.neutral += dt;
+  } else if (NEUTRAL.has(state)) S.unknown += dt;           // frozen / busy camera: not focused
   else S.dist[state] += dt;
 
-  // distraction events (for reflection + nudges)
-  if (!counting) {
+  if (!GOOD.has(state) && !NEUTRAL.has(state)) {
     if (!S.cur || S.cur.type !== state) {
       closeEvent();
       S.cur = { type: state, at: S.total, dur: 0 };
@@ -312,49 +579,92 @@ function tick(dt) {
       if (settings.nudgeSound) chime(state === 'sleepy' || state === 'phone' ? 'alert' : 'soft');
     }
     S.cur.dur += dt;
-  } else if (S.cur) {
-    closeEvent(); hideNudge();
-  }
-  if (state !== S.state) { S.state = state; setStatus(state); }
-
-  // fatigue-aware break suggestion
-  if (S.fatigue > 0.5) S.tiredT += dt; else S.tiredT = Math.max(0, S.tiredT - dt);
-  const longFlow = S.mode === 'flowtime' && S.phaseT > 90 * 60;
-  if (!S.tiredOffered && (S.tiredT > 20 || longFlow) && !S.cur) {
-    S.tiredOffered = true;
-    showNudge(`${longFlow ? 'You\'ve been going for 90 minutes.' : 'You look tired (more eye closing and yawns).'} A break now will make the next block better.<br><button class="primary" id="tiredBreak">Take a break</button>`);
-    $('#tiredBreak').onclick = () => startBreak();
-  }
-
-  // 20-20-20 reminder (screen-based study types)
-  if (settings.eyeBreak && S.type !== 'paper') {
-    S.sinceEye += dt;
-    if (S.sinceEye >= 20 * 60) { S.sinceEye = 0; eyeBreak(); }
-  }
-
-  // pomodoro phase end
-  if (S.mode === 'pomodoro' && S.phaseT >= S.focusSec) {
-    if (S.round >= S.rounds) { if (settings.nudgeSound) chime('done'); endSession(); }
-    else startBreak();
-  }
+    if (S.cur.dur > 60 && !S.cur.notified) {
+      S.cur.notified = true;
+      notify('Still with us?', `${STATUS_TEXT[state]} for over a minute. Your flower is waiting 🌱`, 'distract');
+    }
+  } else if (S.cur) { closeEvent(); hideNudge(); }
+  S.state = state;
 }
 
-function updateHud() {
+// Updates HUD, status pill, tab title and favicon (cheap; runs every tick).
+function refresh() {
   if (!S.active) return;
   const pomo = S.mode === 'pomodoro';
+  const brk = S.phase === 'break';
   const p = $('#phase');
-  p.textContent = S.phase === 'break' ? 'Break' : (pomo ? 'Focus' : 'Flow');
-  p.classList.toggle('break', S.phase === 'break');
-  $('#clock').textContent = S.phase === 'break' ? fmt(S.breakLen - S.phaseT) : pomo ? fmt(S.focusSec - S.phaseT) : fmt(S.phaseT);
+  p.textContent = brk ? 'Break' : (pomo ? 'Focus' : 'Flow');
+  p.classList.toggle('break', brk);
+  $('#clock').textContent = clockText();
   $('#round').textContent = pomo ? `Round ${Math.min(S.round, S.rounds)} of ${S.rounds}` : `Break suggested when you tire · ${S.breaks} breaks`;
   $('#focusedTxt').textContent = mins(S.focused);
-  const distr = Object.values(S.dist).reduce((a, b) => a + b, 0);
-  $('#scoreTxt').textContent = Math.round((S.focused / Math.max(1, S.focused + distr)) * 100) + '%';
+  $('#scoreTxt').textContent = scoreNow() + '%';
   $('#growTxt').textContent = Math.round(clamp(S.focused / S.target) * 100) + '%';
-  $('#breakBtn').disabled = S.phase === 'break';
-  const energy = 1 - S.fatigue;
-  $('#fatigueBar').style.width = Math.round(energy * 100) + '%';
+  $('#breakBtn').disabled = brk;
+  $('#fatigueBar').style.width = Math.round((1 - S.fatigue) * 100) + '%';
+  const bc = $('#breakClock'); if (bc) bc.textContent = fmt(Math.ceil((S.phaseEnd - S.lastTick) / 1000));
+  const ec = $('#eyeClock'); if (ec && S.eyeEnd) ec.textContent = Math.max(0, Math.ceil((S.eyeEnd - S.lastTick) / 1000));
+  const k = statusKey();
+  if (k !== S.shownKey) setStatus(k);
+  $('#camNotice').classList.toggle('hidden', S.state !== 'camBusy' || S.paused);
+  updateChrome();
 }
+
+// ----- pop-out widget (Document Picture-in-Picture) -----
+const widgetActions = {
+  togglePause,
+  takeBreak: () => startBreak(),
+  finish: () => {
+    endSession();
+    window.focus();                                          // may be ignored by the browser
+    notify('Open Focus Flower to recall', 'Your session is finished. Write down what you remember.', 'finish', true);
+  },
+};
+function widgetModel() {
+  if (!S.active) return null;
+  const brk = S.phase === 'break';
+  const k = statusKey();
+  return {
+    phaseLabel: brk ? 'Break' : (S.mode === 'pomodoro' ? 'Focus' : 'Flow'), isBreak: brk,
+    clock: clockText(), state: k, statusText: STATUS_TEXT[k] || k, paused: S.paused,
+    score: scoreNow(), grown: Math.round(clamp(S.focused / S.target) * 100),
+    seed: S.seed, palette: S.palette, growth: clamp(S.focused / S.target),
+    healthy: S.paused || brk || GOOD.has(S.state) || NEUTRAL.has(S.state),
+  };
+}
+function initWidgetUi() {
+  const ok = widgetSupported();
+  $('#popBtn').classList.toggle('hidden', !ok);
+  const tip = $('#widgetTip');
+  tip.classList.toggle('hidden', ok);
+  tip.textContent = ok ? '' : 'The always-on-top widget needs Chrome or Edge 116+. The tab title and icon still show your timer.';
+  tip.title = tip.textContent;
+  $('#popBtn').textContent = '🗗 Pop-out widget';
+}
+async function toggleWidget() {
+  if (widget) { closeWidget(); return; }
+  if (!widgetSupported() || !S.active) return;
+  try {
+    widget = await openWidget({ model: widgetModel, actions: widgetActions, onClose: () => { widget = null; syncWidgetUi(); } });
+    syncWidgetUi();
+  } catch (e) { toast('Could not open the widget: ' + e.message); }
+}
+function closeWidget() { const w = widget; widget = null; w?.close(); syncWidgetUi(); }
+function syncWidgetUi() {
+  $('#popBtn').textContent = widget ? '🗗 Close widget' : '🗗 Pop-out widget';
+  if (widget) $('#widgetTip').classList.add('hidden');
+}
+$('#popBtn').onclick = toggleWidget;
+// First time the user switches away: leave a hint (opening needs a click, so we can't auto-open).
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { persist(); if (S.active) S.hiddenOnce = true; return; }
+  if (S.active && S.hiddenOnce && !S.tipShown && widgetSupported() && !widget) {
+    S.tipShown = true;
+    const tip = $('#widgetTip');
+    tip.textContent = 'Tip: pop out the widget to keep it on top while you work (press W).';
+    tip.classList.remove('hidden');
+  }
+});
 
 // ASCII mirror: you, drawn in characters, coloured by focus state
 const mirror = $('#mirror');
@@ -363,9 +673,9 @@ const small = document.createElement('canvas');
 small.width = 48; small.height = 30;
 const sctx = small.getContext('2d', { willReadFrequently: true });
 const RAMP = ' .:-=+*#%@';
-const STATE_COL = { focused: '#5fe0a0', calibrating: '#ffbe5c', lookingAway: '#ffbe5c', phone: '#ff6b6b', away: '#ff6b6b', sleepy: '#7aa8ff', paused: '#a39aa6', off: '#a39aa6' };
+const STATE_COL = { unknown: '#a39aa6', camBusy: '#a39aa6', break: '#a39aa6', focused: '#5fe0a0', calibrating: '#ffbe5c', lookingAway: '#ffbe5c', phone: '#ff6b6b', away: '#ff6b6b', sleepy: '#7aa8ff', paused: '#a39aa6', off: '#a39aa6' };
 function drawMirror() {
-  if (!S.cam || video.readyState < 2) return;
+  if (!S.cam || video.readyState < 2 || document.hidden || S.state === 'camBusy') return;
   sctx.save(); sctx.scale(-1, 1);
   sctx.drawImage(video, -small.width, 0, small.width, small.height);
   sctx.restore();
@@ -391,10 +701,14 @@ function drawMirror() {
 function endSession() {
   if (!S.active) return;
   closeEvent();
-  S.active = false;
+  S.active = false; S.finishing = true;
+  stopTicker();
   detector?.stop();
   setNoise(false);
+  closeWidget();
   closeOverlay(); hideNudge();
+  $('#camNotice').classList.add('hidden');
+  persist();                                   // keep until the flower is planted (reload-safe)
   screen = 'recall';
   $$('.screen').forEach((el) => el.classList.toggle('hidden', el.id !== 'recall'));
   startRecall({
@@ -408,6 +722,7 @@ function endSession() {
 // ---------- RECALL ----------
 let recallTimer = null, recallCb = null;
 function startRecall({ eyebrow, title, sub, onDone }) {
+  document.title = S.finishing ? 'Recall · Focus Flower' : 'Focus Flower'; setFavicon('idle');
   $('#recallEyebrow').textContent = eyebrow;
   $('#recallTitle').textContent = title;
   $('#recallSub').textContent = sub;
@@ -437,10 +752,10 @@ $('#recallDone').onclick = () => {
 // ---------- REFLECT ----------
 const goalChips = chipGroup('goalMet', 'partly');
 function showReflect() {
+  setIdleChrome();
   screen = 'reflect';
   $$('.screen').forEach((el) => el.classList.toggle('hidden', el.id !== 'reflect'));
-  const distr = Object.values(S.dist).reduce((a, b) => a + b, 0);
-  const score = Math.round((S.focused / Math.max(1, S.focused + distr)) * 100);
+  const score = scoreNow();
   const worst = Object.entries(S.dist).sort((a, b) => b[1] - a[1])[0];
   const counts = S.events.reduce((m, e) => ((m[e.type] = (m[e.type] || 0) + 1), m), {});
   const label = { away: 'Away from desk', phone: 'Phone', lookingAway: 'Looking away', sleepy: 'Sleepy' };
@@ -474,6 +789,7 @@ $('#saveBtn').onclick = () => {
     palette: S.palette, seed: scene.flower.seed, growth: clamp(S.focused / S.target), stage: 0, lastReview: null, reviews: [],
   };
   addSession(session);
+  S.finishing = false; clearLive();
   showBloom(session, 'new');
 };
 
@@ -482,6 +798,7 @@ function flowerFor(s, density = 1) {
   return new Flower({ seed: s.seed, palette: s.palette, words: s.points.length ? s.points : [s.topic], petals: clamp(s.points.length, 5, 12), density });
 }
 function showBloom(s, kind) {
+  setIdleChrome();
   screen = 'bloom';
   $$('.screen').forEach((el) => el.classList.toggle('hidden', el.id !== 'bloom'));
   setAccent(s.palette);
@@ -641,20 +958,23 @@ $('#importFile').onchange = async (e) => {
   e.target.value = '';
 };
 
-// ---------- main loop ----------
+// ---------- main loop (drawing only; session logic runs in tick()) ----------
 let last = performance.now();
-let mirrorAt = 0;
+let mirrorAt = 0, drawAt = 0;
 function frame(now) {
+  requestAnimationFrame(frame);
+  if (document.hidden) { last = now; return; }              // nothing to draw: save CPU/battery
+  const inSession = screen === 'session' && S.active;
+  if (inSession && now - drawAt < 30) return;               // ~30 fps is plenty during a session
+  drawAt = now;
   const dt = Math.min(0.25, (now - last) / 1000);
   last = now;
   const t = now / 1000;
 
-  if (screen === 'session' && S.active) {
-    tick(dt);
-    updateHud();
-    if (now - mirrorAt > 66) { drawMirror(); mirrorAt = now; }
+  if (inSession) {
+    if (now - mirrorAt > 125) { drawMirror(); mirrorAt = now; }   // ASCII mirror ~8 fps
     scene.growth += (clamp(S.focused / S.target) - scene.growth) * Math.min(1, dt * 2);
-    const healthy = S.paused || S.phase === 'break' || ['focused', 'off', 'calibrating'].includes(S.state);
+    const healthy = S.paused || S.phase === 'break' || GOOD.has(S.state) || NEUTRAL.has(S.state);
     scene.health += ((healthy ? 1 : 0.15) - scene.health) * Math.min(1, dt * 1.5);
   } else if (screen === 'bloom') {
     if (scene.targetGrowth != null) scene.growth += (scene.targetGrowth - scene.growth) * Math.min(1, dt * 1.2);
@@ -663,10 +983,7 @@ function frame(now) {
   scene.wilt += (scene.targetWilt - scene.wilt) * Math.min(1, dt * 1.2);
 
   ctx.clearRect(0, 0, W, H);
-  // backdrop: soft vignette
-  const grd = ctx.createRadialGradient(W / 2, H * 0.55, 0, W / 2, H * 0.55, Math.max(W, H) * 0.75);
-  grd.addColorStop(0, '#120e18'); grd.addColorStop(1, '#050408');
-  ctx.fillStyle = grd; ctx.fillRect(0, 0, W, H);
+  ctx.drawImage(bgCache, 0, 0, W, H);                       // cached backdrop vignette
 
   if (scene.dim > 0) {
     ctx.globalAlpha = scene.dim;
@@ -688,10 +1005,9 @@ function frame(now) {
       g.f.draw(cc, c.width, c.height, t + g.s.seed, { growth: Math.max(0.55, g.s.growth), health: 1, wilt: g.wilt, scale: 1.45, baseY: c.height * 1.02 });
     }
   }
-  requestAnimationFrame(frame);
 }
 
 // boot
+window.__ff = { S, scene, tick, get detector() { return detector; }, get widget() { return widget; } };
 showHome();
 requestAnimationFrame(frame);
-
