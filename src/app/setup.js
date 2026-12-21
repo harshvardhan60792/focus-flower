@@ -1,7 +1,7 @@
 import { showBackupReminder } from './backup.js';
 // Home screen: Study / Work setup forms.
 import { Flower } from '../flower.js';
-import { dueAt, pendingNextStep, saveSettings, studySessions, updateSession, workSessions, workSuggestions } from '../store.js';
+import { ackNextStep, dueAt, pendingNextStep, saveSettings, studySessions, workSessions, workSuggestions } from '../store.js';
 import { setIdleChrome } from './chrome.js';
 import { showResumeCard, startSession, startWorkSession } from './session.js';
 import { HOME_WORDS, scene, settings, view } from './state.js';
@@ -78,17 +78,20 @@ $('#modeSwitch').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   settings.appMode = b.dataset.v; saveSettings(settings); applyAppMode();
 });
-$('#modeSwitch').addEventListener('keydown', (e) => {       // arrow keys move between tabs
-  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-  settings.appMode = settings.appMode === 'study' ? 'work' : 'study'; saveSettings(settings); applyAppMode();
-  $(settings.appMode === 'work' ? '#tabWork' : '#tabStudy').focus();
+// Roving tabindex: Tab reaches the selected tab only; arrow keys (and Home / End) move between Study and Work.
+$('#modeSwitch').addEventListener('keydown', (e) => {
+  const to = { ArrowLeft: 'study', ArrowUp: 'study', Home: 'study', ArrowRight: 'work', ArrowDown: 'work', End: 'work' }[e.key];
+  if (!to || e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault();
+  settings.appMode = to; saveSettings(settings); applyAppMode();
+  $(to === 'work' ? '#tabWork' : '#tabStudy').focus();
 });
 export const wModeChips = chipGroup('wmode', settings.work.timer, () => updateWorkModeHint());
 export function updateWorkModeHint(v = wModeChips.get()) {
   $('#wPomoOpts').classList.toggle('hidden', v !== 'pomodoro');
   $('#wModeHint').textContent = {
-    open: 'Counts up. No breaks forced; you get a gentle suggestion every ~75 minutes or when you look tired.',
-    flowtime: 'Work as long as it flows; a break is suggested when you tire or after ~75 minutes.',
+    open: 'Counts up. No breaks forced; you get a gentle suggestion after about an hour, then less often, or when you look tired.',
+    flowtime: 'Work as long as it flows; a break is suggested when you tire or after about an hour.',
     pomodoro: 'Fixed blocks with breaks. Good for admin and tasks you keep putting off.',
   }[v];
 }
@@ -196,8 +199,8 @@ export function showWorkSetup() {
       <span>➜ ${esc(ns.nextStep)}</span>
       <div class="row"><button type="button" class="ghost" id="nsAdd">Add as task</button><button type="button" class="ghost" id="nsOk">Got it</button></div>`;
     card.classList.remove('hidden');
-    $('#nsAdd').onclick = () => { addWTask(ns.nextStep); updateSession(ns.id, (x) => { x.nextSeen = true; }); card.classList.add('hidden'); };
-    $('#nsOk').onclick = () => { updateSession(ns.id, (x) => { x.nextSeen = true; }); card.classList.add('hidden'); };
+    $('#nsAdd').onclick = () => { addWTask(ns.nextStep); ackNextStep(ns.id); card.classList.add('hidden'); };
+    $('#nsOk').onclick = () => { ackNextStep(ns.id); card.classList.add('hidden'); };
   } else card.classList.add('hidden');
 }
 
@@ -217,7 +220,6 @@ $('#setupWork').addEventListener('submit', (e) => {
   const intent = $('#wIntent').value.trim() || 'Work';
   settings.work.lastIntent = intent;
   saveSettings(settings);
-  const ns = pendingNextStep(); if (ns) updateSession(ns.id, (x) => { x.nextSeen = true; });   // you've seen the reminder
   startWorkSession(intent, wTasks.splice(0));
 });
 $('#quickWork').onclick = () => {

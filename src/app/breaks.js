@@ -1,15 +1,15 @@
 // Breaks and 20-20-20 eye breaks.
 import { chime } from '../audio.js';
 import { notify } from './chrome.js';
-import { endSession, setOffline } from './session.js';
-import { A, S, closeEvent } from './state.js';
-import { $, clamp, closeOverlay, fmt, hideNudge, mins, overlay } from './ui.js';
+import { endSession, refresh, setOffline } from './session.js';
+import { A, S, closeEvent, resetStretch } from './state.js';
+import { $, clamp, closeOverlay, fmt, hideNudge, mins, overlay, restoreOverlayFocus } from './ui.js';
 // ----- breaks -----
 export function startBreak(at = Date.now(), auto = false) {
   if (S.phase === 'break') return;
   if (S.meeting) setOffline(S.offKind, false);
   closeEvent();
-  S.eyeEnd = 0; S.sinceSuggest = 0;
+  S.eyeEnd = 0; resetStretch();
   const worked = (at - S.phaseStart) / 1000;
   S.phase = 'break'; S.phaseStart = at; S.breaks++;
   S.breakLen = S.mode === 'pomodoro'
@@ -43,7 +43,7 @@ export function showBreakOverlay() {
 
 export function endBreak(at = Date.now(), auto = false) {
   if (S.phase !== 'break') return;
-  closeOverlay();
+  closeOverlay(true);
   S.phase = 'focus'; S.phaseStart = at;
   if (S.mode === 'pomodoro') S.round++;
   if (S.mode === 'pomodoro' && S.round > S.rounds) { endSession(); return; }
@@ -51,6 +51,7 @@ export function endBreak(at = Date.now(), auto = false) {
   if (S.sound) chime(auto ? 'done' : 'soft');
   if (auto) notify('Break over', 'Back to it. Your flower is waiting 🌱', 'phase');
   if (S.kind === 'work') A.detector?.clearTimers(); else A.detector?.reset();
+  refresh(); restoreOverlayFocus();                    // the Break button is enabled again: focus goes back to it
 }
 
 export function startEyeBreak() {

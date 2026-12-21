@@ -4,12 +4,13 @@ import { FocusDetector } from '../detector.js';
 import { Flower, PALETTES } from '../flower.js';
 import { clearLive, loadLive, loadSessions, saveLive, saveSettings } from '../store.js';
 import { endBreak, endEyeBreak, showBreakOverlay, showEyeOverlay, startBreak, startEyeBreak } from './breaks.js';
-import { notify, offName, setIdleChrome, showCards, updateChrome } from './chrome.js';
+import { notify, setIdleChrome, showCards, updateChrome } from './chrome.js';
 import { registerGap, showGapCard } from './gap.js';
 import { go, showScreen } from './nav.js';
-import { A, DISTRACTED, GOOD, NEUTRAL, NUDGES, S, STATUS_TEXT, clockText, closeEvent, currentTask, detectGap, fitSessionScene, freeze, growthNow, hudH, isWorkS, lowPower, scene, scoreNow, settings, statusKey, tasksDone, view } from './state.js';
+import { A, DISTRACTED, GOOD, NEUTRAL, NUDGES, S, STATUS_TEXT, UNTRACKED, camSettled, clockText, closeEvent, currentTask, detectGap, distTotal, fitSessionScene, focusClockText, freeze, growthNow, hudH, isWorkS, lowPower, offLabel, resetStretch, scene, scoreNow, settings, statusKey, statusLabel, tasksDone, view } from './state.js';
 import { placeAside, showReflect, startRecall } from './study.js';
 import { $, $$, announce, clamp, closeOverlay, esc, fmt, hideNudge, initIcons, mins, setAccent, setIcon, showNudge, toast } from './ui.js';
+import { dur, isoDate, reconcile } from '../worklog.js';
 import { closeWidget, initWidgetUi, toggleWidget } from './widgetui.js';
 import { showWrapup } from './work.js';
 export const video = $('#cam');
@@ -32,6 +33,8 @@ export function setAwayIcon() {
   const lunch = S.meeting && S.offKind === 'lunch';
   setIcon($('#awayBtn'), 'away', lunch ? 'Back from away (L)' : 'Away / lunch: releases the camera, not counted (L)'); $('#awayBtn').classList.toggle('on', lunch);
 }
+// Bookkeeping added in round 7: camera coverage, time reconciliation, the meeting / away timer and the break-suggestion ladder.
+const TRACKING_INIT = (cam) => ({ camAtStart: !!cam, camSec: 0, trackedSec: 0, calFocused: 0, breakSpent: 0, offSec: 0, camReadyAt: null, suggestAt: 3600, suggestN: 0, stretchNotified: false });
 export const GAP_MS = 3000;               // a tick this late = page was suspended / computer slept
 export const GAP_PROMPT_MS = 120000;      // ...and this late = ask what to do with the missing time
 export const IDLE_UNKNOWN_MS = 10 * 60000; // 10 min with no usable detection = also ask
@@ -52,7 +55,7 @@ export async function startSession(topic, goal) {
     dist: { away: 0, phone: 0, lookingAway: 0, sleepy: 0 }, events: [], cur: null,
     state: settings.useCam ? 'calibrating' : 'off', fatigue: 0, fatiguePeak: 0,
     sinceEye: 0, tiredT: 0, tiredOffered: false, breaks: 0, noise: false,
-    meeting: false, offKind: null, lunchSec: 0, gapSec: 0, gaps: [], gap: null, lastDetectAt: now,
+    meeting: false, offKind: null, lunchSec: 0, gapSec: 0, gaps: [], gap: null, lastDetectAt: now, ...TRACKING_INIT(settings.useCam),
   });
   S.phaseEnd = S.mode === 'pomodoro' ? now + S.focusSec * 1000 : null;
   S.target = S.mode === 'pomodoro' ? S.focusSec * S.rounds : 50 * 60;
@@ -76,7 +79,7 @@ export async function startWorkSession(intent, tasks) {
     state: w.useCam ? 'calibrating' : 'off', fatigue: 0, fatiguePeak: 0,
     sinceEye: 0, tiredT: 0, tiredOffered: false, breaks: 0, noise: false,
     meeting: false, offKind: null, meetingSec: 0, meetings: 0, interruptedSec: 0, graceUntil: 0, sinceSuggest: 0,
-    lunchSec: 0, gapSec: 0, gaps: [], gap: null, lastDetectAt: now,
+    lunchSec: 0, gapSec: 0, gaps: [], gap: null, lastDetectAt: now, ...TRACKING_INIT(w.useCam),
     interruptions: [], tasks: tasks.map((text, i) => ({ id: i + 1, text, done: false })),
   });
   S.phaseEnd = S.mode === 'pomodoro' ? now + S.focusSec * 1000 : null;
@@ -92,7 +95,7 @@ export async function resumeCamera() {
   S.retrying = false;
 }
 // Meeting (work) and Away / lunch (both modes) share one mechanism: the camera is released,
-// nothing is flagged, the flower neither grows nor greys. Lunch also freezes the phase clock.
+// nothing is flagged, the flower neither grows nor greys, and the phase / focus clock holds still (a separate timer counts the time away).
 export function setOffline(kind, on) {
   if (!S.active || S.phase === 'break') return;
   if (kind === 'meeting' && S.kind !== 'work') return;
@@ -101,10 +104,11 @@ export function setOffline(kind, on) {
   closeEvent(); hideNudge(); setPrep(0);
   if (on) {
     if (kind === 'meeting') S.meetings++;
+    S.offSec = 0;                                            // the separate meeting / away duration timer starts at zero
     S.busy = false;
     if (S.cam) A.detector?.stop();                           // let the other app have the camera
     S.state = kind === 'lunch' ? 'lunch' : 'meeting';
-    if (kind === 'lunch') { S.sinceEye = 0; S.sinceSuggest = 0; }
+    if (kind === 'lunch') { S.sinceEye = 0; resetStretch(); }
   } else {
     S.state = S.cam ? 'calibrating' : 'off';
     S.lastDetectAt = Date.now();
@@ -200,10 +204,12 @@ export async function startCamera() {
   else A.detector.setProfile(S.type);
   if (S.meeting) return;                                   // resumed in the middle of a meeting: camera stays free
   try {
-    setStatus('calibrating', 'Starting camera…');
+    S.camReadyAt = null;
+    setStatus('calibrating', 'Preparing camera…');
     setPrep(1);
-    await A.detector.start({ phone: S.phone, onStatus: (msg, step) => { if (step) setPrep(step); if (msg) setStatus('calibrating', msg); } });
+    await A.detector.start({ phone: S.phone, onStatus: (msg, step) => { if (step) setPrep(step); if (msg) setStatus('calibrating', 'Preparing camera… ' + msg.replace(/…$/, '').toLowerCase()); } });
     A.detector.reset();
+    S.camReadyAt = Date.now(); setStatus('calibrating');
     setPrep(3);                                            // models loaded; the detector now calibrates to your face
   } catch (err) {
     setPrep(0);
@@ -298,6 +304,7 @@ export async function resumeSession(live, finish) {
   for (const k of Object.keys(S)) delete S[k];
   Object.assign(S, live.S, { active: true, retrying: false });
   S.sound ??= settings.nudgeSound; S.eye ??= settings.eyeBreak;          // sessions saved by round 1
+  Object.assign(S, { camReadyAt: null, breakSpent: S.breakSpent || 0, camSec: S.camSec || 0, trackedSec: S.trackedSec || 0, offSec: S.offSec || 0, suggestAt: S.suggestAt ?? 3600, suggestN: S.suggestN || 0 });
   S.phaseStart += closedFor;
   if (S.phaseEnd) S.phaseEnd += closedFor;
   if (S.eyeEnd) S.eyeEnd += closedFor;
@@ -310,7 +317,7 @@ export async function resumeSession(live, finish) {
 export function setStatus(state, text) {
   const el = $('#status');
   el.className = 'status ' + state;
-  el.querySelector('span').textContent = text || STATUS_TEXT[state] || state;
+  el.querySelector('span').textContent = text || statusLabel(state);
   S.shownKey = state;
   if (state !== 'calibrating') announce(el.querySelector('span').textContent);
 }
@@ -359,8 +366,8 @@ export function tick() {
   const gap = dtMs > GAP_MS;
 
   if (S.paused) return tickPaused(now, dtMs);
-  if (S.meeting && S.offKind === 'lunch') return tickAway(now, dtMs);     // also covers a laptop sleeping at lunch
-  if (dtMs > GAP_PROMPT_MS && !S.meeting) return tickAfterSuspend(now);
+  if (S.meeting) return tickAway(now, dtMs);                             // meeting + away: the focus clock holds still (also covers a laptop sleeping)
+  if (dtMs > GAP_PROMPT_MS) return tickAfterSuspend(now);
 
   // Detection can't have run during a gap: that time is 'unknown' (not focused) unless the camera is off.
   const det = !gap && S.phase === 'focus' && !S.eyeEnd && !S.meeting ? readDetector() : null;
@@ -388,10 +395,11 @@ function tickPaused(now, dtMs) {
   freeze(dtMs); S.lastTick = now; refresh(); A.widget?.update();
 }
 
-// Away / lunch: logged as away time, phase clock frozen, nothing else runs.
+// Meeting / away: logged as its own kind of time, the phase clock is frozen, nothing else runs.
 function tickAway(now, dtMs) {
-  const dt = dtMs / 1000;
-  S.total += dt; S.lunchSec += dt; S.state = 'lunch'; S.sinceEye = 0;
+  const dt = dtMs / 1000, lunch = S.offKind === 'lunch';
+  S.total += dt; S.offSec = (S.offSec || 0) + dt;
+  if (lunch) { S.lunchSec += dt; S.state = 'lunch'; S.sinceEye = 0; } else { S.meetingSec += dt; S.state = 'meeting'; }
   freeze(dtMs); S.lastTick = now;
   softRefresh(now);
   autosaveIfDue(now);
@@ -421,7 +429,8 @@ function stateResolver(now, gap, det) {
   const fallbackState = S.cam ? (gap ? 'unknown' : 'calibrating') : 'off';
   return () => {
     if (S.meeting) return S.offKind === 'lunch' ? 'lunch' : 'meeting';
-    const st = gap ? (S.cam ? 'unknown' : 'off') : (det ?? fallbackState);
+    let st = gap ? (S.cam ? 'unknown' : 'off') : (det ?? fallbackState);
+    if (st === 'unknown' && S.cam && !camSettled(now)) st = 'calibrating';     // still loading / first 20 s: preparing, not "not responding"
     // just after you log an interruption, leaving the desk / looking away isn't held against you
     return S.kind === 'work' && now < S.graceUntil && DISTRACTED.has(st) ? 'interrupted' : st;
   };
@@ -443,19 +452,29 @@ function checkTiredness(dt, now) {
   const longFlow = S.kind !== 'work' && S.mode === 'flowtime' && (now - S.phaseStart) > 90 * 60000;
   if (S.tiredOffered || !(S.tiredT > 20 || longFlow) || S.cur) return;
   S.tiredOffered = true;
-  showNudge(`${longFlow ? 'You\'ve been going for 90 minutes.' : 'You look tired (more eye closing and yawns).'} A break now will make the next block better.<br><button class="primary" id="tiredBreak">Take a break</button>`);
+  const going = dur((now - S.phaseStart) / 1000);
+  showNudge(`${longFlow ? `You've been going for ${going}.` : 'You look tired (more eye closing and yawns).'} A break now will make the next block better.<br><button class="primary" id="tiredBreak">Take a break</button>`);
   $('#tiredBreak').onclick = () => startBreak();
-  notify('Time for a break?', longFlow ? '90 minutes of flow. A rest will help.' : 'Your eyes are closing more and you yawned. A short break will help.', 'tired');
+  notify('Time for a break?', longFlow ? `${going} of flow. A rest will help.` : 'Your eyes are closing more and you yawned. A short break will help.', 'tired');
 }
 
-// Work, Open / Flowtime: a gentle (dismissable) break suggestion every ~75 min, again every hour after that.
+// Work, Open / Flowtime: a gentle, dismissable break suggestion once you have worked a stretch without resting.
+// Only the first one of a stretch sends a desktop notification; later ones are quiet in-app cards, spaced 60, 90, then every 120 minutes.
+// "Snooze" waits 30 more minutes; "Not today" switches the suggestions off until tomorrow.
+export const BREAK_SPACING_MIN = [60, 90, 120];
+const BREAK_OFF = 'ff.breakOff';
+export const breaksOffToday = (now = Date.now()) => { try { return localStorage.getItem(BREAK_OFF) === isoDate(now); } catch { return false; } };
 function suggestWorkBreak() {
-  if (!(S.kind === 'work' && S.mode !== 'pomodoro' && S.phase === 'focus' && !S.meeting && S.sinceSuggest > 75 * 60 && !S.cur)) return;
-  S.sinceSuggest = 15 * 60;
-  showNudge(`You've worked a good stretch. Stand up, drink water, rest your eyes.<br><button class="primary" id="gentleBreak">Take a break</button> <button class="ghost" id="gentleLater">Later</button>`);
+  if (!(S.kind === 'work' && S.mode !== 'pomodoro' && S.phase === 'focus' && !S.meeting && !S.cur) || S.sinceSuggest < (S.suggestAt ?? 3600)) return;
+  if (breaksOffToday()) { S.suggestAt = S.sinceSuggest + 15 * 60; return; }          // checked rarely: a quarter-hour at a time
+  const n = S.suggestN = (S.suggestN || 0) + 1;
+  S.suggestAt = S.sinceSuggest + BREAK_SPACING_MIN[Math.min(n, BREAK_SPACING_MIN.length - 1)] * 60;
+  const going = dur(S.sinceSuggest);
+  showNudge(`You've been going for ${going}. Stand up, drink water, rest your eyes.<br><button class="primary" id="gentleBreak">Take break</button> <button class="ghost" id="gentleSnooze">Snooze 30 min</button> <button class="ghost" id="gentleOff">Not today</button>`, n > 1);
   $('#gentleBreak').onclick = () => startBreak();
-  $('#gentleLater').onclick = hideNudge;
-  notify('Time for a break?', 'You\'ve been working for over an hour. A short break helps.', 'tired');
+  $('#gentleSnooze').onclick = () => { S.suggestAt = S.sinceSuggest + 30 * 60; hideNudge(); toast('Snoozed for 30 minutes', 1600); };
+  $('#gentleOff').onclick = () => { try { localStorage.setItem(BREAK_OFF, isoDate(Date.now())); } catch { /* ignore */ } hideNudge(); toast('No break suggestions for the rest of today', 2200); };
+  if (!S.stretchNotified) { S.stretchNotified = true; notify('Time for a break?', `You've been going for ${going}. A short break helps.`, 'tired'); }
 }
 
 // 20-20-20 reminder (screen-based study types).
@@ -478,7 +497,7 @@ export function advance(now, stateOf) {
   for (let i = 0; i < 24 && S.active && cur < now; i++) {
     if (S.eyeEnd) {                                          // eye break: phase timer is frozen
       const to = Math.min(now, S.eyeEnd);
-      freeze(to - cur); S.total += (to - cur) / 1000; cur = to;
+      freeze(to - cur); S.total += (to - cur) / 1000; S.breakSpent = (S.breakSpent || 0) + (to - cur) / 1000; cur = to;
       if (cur >= S.eyeEnd) endEyeBreak();
       continue;
     }
@@ -505,18 +524,23 @@ export function onPhaseEnd(at) {
 export function account(dt, state) {
   if (dt <= 0) return;
   S.total += dt;
-  if (S.phase !== 'focus') return;
+  if (S.phase !== 'focus') { S.breakSpent = (S.breakSpent || 0) + dt; return; }
   if (state === 'meeting' || state === 'interrupted' || state === 'lunch') {       // counted separately, neither focus nor distraction
     if (state === 'meeting') S.meetingSec += dt; else if (state === 'lunch') S.lunchSec += dt; else S.interruptedSec += dt;
     if (S.cur) { closeEvent(); hideNudge(); }
-    S.state = state; S.sinceSuggest += state === 'meeting' ? 0 : dt;
+    S.state = state; S.sinceSuggest += state === 'interrupted' ? dt : 0;
+    if (state === 'interrupted' && S.camAtStart) { S.camSec = (S.camSec || 0) + dt; S.trackedSec = (S.trackedSec || 0) + dt; }
     return;
+  }
+  if (S.camAtStart) {                                       // camera coverage: how much of the session had a real reading
+    S.camSec = (S.camSec || 0) + dt;
+    if (S.cam && !UNTRACKED.has(state)) S.trackedSec = (S.trackedSec || 0) + dt;
   }
   S.sinceEye += dt; S.sinceSuggest += dt;
   if (GOOD.has(state)) S.focused += dt;
   else if (state === 'calibrating') {
     // calibration counts as focus for the first 10 s only; after that it's neutral
-    if (S.calibT < 10) { S.calibT += dt; S.focused += dt; } else S.neutral += dt;
+    if (S.calibT < 10) { S.calibT += dt; S.focused += dt; S.calFocused = (S.calFocused || 0) + dt; } else S.neutral += dt;
   } else if (NEUTRAL.has(state)) S.unknown += dt;           // frozen / busy camera: not focused
   else S.dist[state] += dt;
 
@@ -543,10 +567,11 @@ export function refresh() {
   const brk = S.phase === 'break';
   const work = S.kind === 'work';
   const p = $('#phase');
-  p.textContent = brk ? 'Break' : S.meeting ? offName() : (pomo ? 'Focus' : work && S.mode === 'open' ? 'Open' : 'Flow');
+  p.textContent = brk ? 'Break' : S.meeting ? offLabel() : (pomo ? 'Focus' : work && S.mode === 'open' ? 'Open' : 'Flow');
   p.classList.toggle('break', brk);
+  p.classList.toggle('off', !!S.meeting);
   $('#clock').textContent = clockText();
-  $('#round').textContent = pomo ? `Round ${Math.min(S.round, S.rounds)} of ${S.rounds}`
+  $('#round').textContent = S.meeting ? `Focus clock paused at ${focusClockText()}` : pomo ? `Round ${Math.min(S.round, S.rounds)} of ${S.rounds}`
     : work ? `${mins(S.meetingSec)} in meetings · ${S.breaks} breaks`
       : `Break suggested when you tire · ${S.breaks} breaks`;
   $('#focusedTxt').textContent = mins(S.focused);
@@ -581,7 +606,7 @@ export function refresh() {
 export function endSession() {
   if (!S.active) return;
   S.endedAt = S.endedAt || Date.now();
-  if (S.gap) S.gap = null;                                 // an unanswered gap stays discarded
+  if (S.gap) { S.gaps.push({ from: S.gap.from, to: S.gap.to, ms: S.gap.ms, choice: 'discard' }); S.gap = null; }   // an unanswered gap stays discarded (and is listed as such)
   if (S.meeting) { S.meeting = false; S.offKind = null; }
   closeEvent();
   S.active = false; S.finishing = true;
@@ -604,3 +629,14 @@ export function endSession() {
     onDone: (pts) => { S.points = pts; showReflect(); },
   });
 }
+
+// Where the wall clock went in the session that just ended (saved with it, shown as the reconciliation line).
+export function sessionTimes() {
+  return reconcile({
+    startedAt: S.startedAt, endedAt: S.endedAt || Date.now(), focused: S.focused,
+    offTask: distTotal() + (S.unknown || 0) + (S.neutral || 0) + (S.interruptedSec || 0),
+    meeting: S.meetingSec || 0, away: S.lunchSec || 0, breaks: S.breakSpent || 0,
+  });
+}
+// Camera coverage + times, saved with every finished session.
+export const trackingFields = () => ({ camSec: Math.round(S.camSec || 0), trackedSec: Math.round(S.trackedSec || 0), times: sessionTimes() });

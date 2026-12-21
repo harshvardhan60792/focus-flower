@@ -1,6 +1,7 @@
 // Small DOM / formatting helpers shared by every screen (no app state here).
 import { PALETTES, reducedMotion } from '../flower.js';
 import { ICONS } from '../icons.js';
+import { dur } from '../worklog.js';
 export const $ = (s) => document.querySelector(s);
 export const $$ = (s) => [...document.querySelectorAll(s)];
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -9,7 +10,8 @@ export const fmt = (sec) => {
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
 };
-export const mins = (sec) => (sec > 0 && sec < 60 ? `${Math.round(sec)}s` : sec >= 86400 ? `${(sec / 86400).toFixed(1)}d` : sec >= 3600 ? `${(sec / 3600).toFixed(1)}h` : `${Math.round(sec / 60)}m`);
+// One duration format everywhere: 40s, 45m, 3h 15m (see worklog.dur). `mins` is kept as the short name.
+export const mins = dur;
 export const REDUCED = reducedMotion();
 export const isMobile = () => innerWidth <= 560;
 export const DAY = 86400000;
@@ -65,10 +67,34 @@ export function announce(msg) {                                   // screen-read
   setTimeout(() => { el.textContent = msg; }, 40);
 }
 
-export function showNudge(html) { const n = $('#nudge'); n.innerHTML = html; n.classList.remove('hidden'); }
+// `quiet` = a repeat reminder: smaller and muted, it is never accompanied by a desktop notification.
+export function showNudge(html, quiet = false) { const n = $('#nudge'); n.innerHTML = html; n.classList.toggle('quiet', !!quiet); n.classList.remove('hidden'); }
 export function hideNudge() { $('#nudge').classList.add('hidden'); }
-export function overlay(html) { $('#overlayCard').innerHTML = html; $('#overlay').classList.remove('hidden'); }
-export function closeOverlay() { $('#overlay').classList.add('hidden'); }
+// Focus: whatever opens a dialog / sheet / overlay remembers the focused element, and closing it puts focus back there
+// (or on the first control of the current screen when that element is gone, e.g. a toast button).
+const shownEl = (el) => !!el && el.isConnected && el.getClientRects().length > 0 && !el.disabled;
+export function focusBack(el, fallback = null) {
+  const target = [el, fallback && $(fallback)].find(shownEl) || document.querySelector('.screen:not(.hidden) :is(button, input, textarea, select):not([disabled])');
+  try { target?.focus?.(); } catch { /* ignore */ }
+}
+let overlayOpener = null;
+export function overlay(html) {
+  const o = $('#overlay');
+  if (o.classList.contains('hidden')) overlayOpener = document.activeElement && !o.contains(document.activeElement) ? document.activeElement : null;
+  $('#overlayCard').innerHTML = html; o.classList.remove('hidden');
+  $('#overlayCard').querySelector('button.primary, button')?.focus();       // keyboard users land in the dialog
+}
+// closeOverlay(true) hides it but leaves focus alone: the caller calls restoreOverlayFocus() once the buttons behind it are enabled again.
+export function closeOverlay(deferFocus = false) {
+  const o = $('#overlay');
+  if (o.classList.contains('hidden')) return;
+  o.classList.add('hidden');
+  if (!deferFocus) restoreOverlayFocus();
+}
+export function restoreOverlayFocus() {
+  const back = overlayOpener; overlayOpener = null;
+  if (document.activeElement === document.body || $('#overlay').contains(document.activeElement) || !document.activeElement?.isConnected) focusBack(back, '#pauseBtn');
+}
 
 // Modal dialogs (shortcut sheet, end-of-day review): Tab stays inside, Escape closes, focus returns to the opener.
 const modalOpeners = new WeakMap();
@@ -80,7 +106,7 @@ export function openModal(el, focusSel) {
 export function closeModal(el) {
   if (el.classList.contains('hidden')) return;
   el.classList.add('hidden');
-  modalOpeners.get(el)?.focus?.();
+  focusBack(modalOpeners.get(el));
 }
 export const anyModalOpen = () => !!document.querySelector('.modal:not(.hidden)');
 document.addEventListener('keydown', (e) => {

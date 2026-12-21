@@ -1,7 +1,7 @@
 // "Save image": a 1080x1350 PNG of the flower with its petal words, topic, date, focused time and a small mark.
 // Rendered offscreen with the Flower class at high particle density; nothing is uploaded.
 import { PALETTES } from '../flower.js';
-import { dur, isoDate } from '../worklog.js';
+import { dateLabel, dur, isoDate } from '../worklog.js';
 import { flowerFor } from './study.js';
 import { $, toast } from './ui.js';
 export const SHARE_W = 1080, SHARE_H = 1350;
@@ -41,7 +41,7 @@ export function renderFlowerCanvas(s) {
   lines.forEach((l, i) => g.fillText(l, SHARE_W / 2, 120 + i * 78));
   g.fillStyle = '#b9b0bc'; g.font = `400 30px ${SANS}`;
   const n = (s.points || []).length;
-  g.fillText(`${new Date(s.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}  ·  ${dur(s.focused)} focused  ·  ${n} petal${n === 1 ? '' : 's'}`, SHARE_W / 2, 120 + lines.length * 78 + 14);
+  g.fillText(`${dateLabel(s.date)}  ·  ${dur(s.focused)} focused  ·  ${n} petal${n === 1 ? '' : 's'}`, SHARE_W / 2, 120 + lines.length * 78 + 14);
   if (fl.hidden.length) {                                    // legend for the phrases that did not fit on a petal
     g.fillStyle = '#b9b0bc'; g.font = `400 28px ${SANS}`;
     wrapLines(g, fl.hidden.join('  ·  '), 940, 2).forEach((l, i) => g.fillText(l, SHARE_W / 2, 1176 + i * 36));

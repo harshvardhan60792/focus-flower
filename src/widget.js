@@ -1,6 +1,7 @@
 // Always-on-top mini widget using the Document Picture-in-Picture API (Chrome/Edge 116+).
 // Shows the growing flower, timer, status and a few buttons in a small floating window.
 import { Flower } from './flower.js';
+import { dur } from './worklog.js';
 
 export const widgetSupported = () => typeof window !== 'undefined' && 'documentPictureInPicture' in window;
 
@@ -38,6 +39,9 @@ html, body { margin: 0; height: 100%; background: #07060b; color: #f6efe9; overf
 .w .gbar { flex: 1; height: 4px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden; }
 .w .gbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent2), var(--accent)); transition: width .6s; }
 .w .gt { white-space: nowrap; }
+.w .bf { flex: none; height: 32px; border-radius: 999px; border: 0; background: var(--good); color: #07110b; font-weight: 600; font-size: 13px; cursor: pointer; }
+.w .bf[hidden] { display: none; }
+.w .phase.off { color: #b48cff; }
 .w .btns { flex: none; display: flex; gap: 5px; margin-top: 2px; }
 .w .btns button { flex: 1 1 0; min-width: 0; height: 32px; padding: 0; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.05); color: #f6efe9; cursor: pointer; display: grid; place-items: center; }
 .w .btns button svg, .w .task button svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -84,6 +88,7 @@ export async function openWidget({ model, actions, onClose }) {
     <div class="score"></div>
     <div class="task" hidden><button class="tk" title="Mark current task done" aria-label="Mark current task done">${ICONS.done}</button><span class="tt"></span><small class="tc"></small></div>
     <div class="goal" title="Today's focus goal"><b>Today</b><div class="gbar"><i></i></div><span class="gt"></span></div>
+    <button class="bf" hidden>Back to focus</button>
     <div class="btns">${btn('pz', 'pause', 'Pause')}${btn('br', 'brk', 'Take a break')}${btn('mt', 'meet', 'Meeting (M)', true)}${btn('lu', 'away', 'Away / lunch (L)')}${btn('it', 'bolt', 'Log an interruption (I)', true)}${btn('fin', 'stop', 'Finish session')}</div>
   </div>`;
   const q = (s) => doc.querySelector(s);
@@ -100,7 +105,7 @@ export async function openWidget({ model, actions, onClose }) {
   if (typeof pip.ResizeObserver === 'function') new pip.ResizeObserver(fit).observe(canvas.parentElement);
 
   let flower = null, flowerKey = '', growth = 0, health = 1, stopped = false, last = 0, reduced = false;
-  const fmtDur = (sec) => { if (sec < 60) return `${Math.max(0, Math.round(sec))}s`; const m = Math.round(sec / 60); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
+  const fmtDur = dur;
   const setFlower = (m) => {
     const key = m.seed + ':' + m.palette;
     if (key !== flowerKey) { flowerKey = key; flower = new Flower({ seed: m.seed, palette: m.palette, petals: 8, density: 0.45 }); growth = m.growth; }
@@ -112,6 +117,8 @@ export async function openWidget({ model, actions, onClose }) {
     setFlower(m);
     q('.phase').textContent = m.phaseLabel;
     q('.phase').classList.toggle('break', m.isBreak);
+    q('.phase').classList.toggle('off', !!m.offBusy);
+    q('.bf').hidden = !m.isBreak;
     q('.clock').textContent = m.clock;
     q('.st').className = 'st ' + m.state;
     q('.st span').textContent = m.statusText;
@@ -126,6 +133,7 @@ export async function openWidget({ model, actions, onClose }) {
       q('.mt').classList.toggle('on', m.work.meeting);
       q('.mt').disabled = m.isBreak; q('.it').disabled = m.isBreak;
     } else q('.score').textContent = `✿ ${m.score}% focus · ${m.grown}% grown`;
+    if (m.note) q('.score').textContent = m.note;                // meeting / away: the focus clock is paused and says where
     q('.pz').innerHTML = m.paused ? ICONS.play : ICONS.pause;
     q('.pz').title = q('.pz').ariaLabel = m.paused ? 'Resume' : 'Pause'; q('.pz').classList.toggle('on', !!m.paused);
     reduced = !!m.reduced;
@@ -157,6 +165,7 @@ export async function openWidget({ model, actions, onClose }) {
 
   q('.pz').onclick = () => { actions.togglePause(); update(); };
   q('.br').onclick = () => { actions.takeBreak(); update(); };
+  q('.bf').onclick = () => { actions.endBreak(); update(); };
   q('.tk').onclick = () => { actions.completeTask(); update(); };
   q('.mt').onclick = () => { actions.toggleMeeting(); update(); };
   q('.it').onclick = () => { actions.interrupt(); update(); };

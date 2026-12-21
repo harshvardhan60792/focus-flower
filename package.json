@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "postinstall": "node scripts/copy-wasm.mjs && node scripts/fetch-models.mjs",
     "e2e": "node tests/e2e.cjs",
-    "test:unit": "node tests/unit.mjs"
+    "test:unit": "node tests/unit.mjs",
+    "sim": "node tests/sim-day.cjs && node tests/sim-coverage.cjs"
   },
   "license": "ISC",
   "dependencies": {

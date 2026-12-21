@@ -77,7 +77,15 @@ export function autoBackup() {
 const writeRawQuiet = (k, t) => { try { localStorage.setItem(k, t); return true; } catch { return false; } };
 export function listAutoBackups() {
   const all = readBackups();
-  return Object.keys(all).sort().reverse().map((day) => { let n = 0; try { n = JSON.parse(all[day]).length; } catch { /* ignore */ } return { day, sessions: n }; });
+  return Object.keys(all).sort().reverse().map((day) => {
+    let n = 0, onDay = 0;
+    try {
+      const list = JSON.parse(all[day]); n = list.length;
+      const [y, m, d] = day.split('-').map(Number), a = new Date(y, m - 1, d).getTime();
+      onDay = list.filter((s) => s.date >= a && s.date < a + DAY).length;
+    } catch { /* ignore */ }
+    return { day, sessions: n, onDay };
+  });
 }
 // Replaces the current sessions with a backup. The current data is copied aside first.
 export function restoreAutoBackup(day) {
@@ -154,10 +162,19 @@ export function workSuggestions(limit = 8) {
   }
   return out.slice(0, limit).map((o) => o.text);
 }
-// The "next step" reminder from the latest work session (until dismissed).
+// The "next step" reminder: the most recent work session that has a next step you have not acknowledged yet.
+// (A later session without a next step, or whose step you already saw, must not hide an earlier one.)
 export function pendingNextStep() {
-  const last = workSessions().sort((a, b) => b.date - a.date)[0];
-  return last && last.nextStep && !last.nextSeen ? last : null;
+  return workSessions().sort((a, b) => b.date - a.date).find((s) => (s.nextStep || '').trim() && !s.nextSeen) || null;
+}
+// Marks a next step as seen (used or dismissed). Older unseen steps are superseded by it, so they do not pop up afterwards.
+export function ackNextStep(id) {
+  const all = loadSessions();
+  const cur = all.find((x) => x.id === id);
+  if (!cur) return;
+  let changed = false;
+  for (const x of all) if (kindOf(x) === 'work' && x.nextStep && !x.nextSeen && x.date <= cur.date) { x.nextSeen = true; changed = true; }
+  if (changed) saveSessions(all);
 }
 
 export function exportAll() {

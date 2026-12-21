@@ -45,7 +45,18 @@ export const DISTRACTED = new Set(['away', 'phone', 'lookingAway', 'sleepy']);
 export const distTotal = () => Object.values(S.dist).reduce((a, b) => a + b, 0);
 // flower growth 0..1: focus time (Work: plus a nudge for every finished task)
 export const growthNow = () => clamp(S.focused / S.target + (S.kind === 'work' ? 0.08 * tasksDone() : 0));
-export const scoreNow = () => { const d = S.focused + distTotal(); return d < 1 ? 100 : Math.round((S.focused / d) * 100); };
+// Focus score = focused / (focused + distracted), over the time the camera could actually see you (the first calibration seconds are not tracked).
+export const scoreNow = () => { const f = Math.max(0, S.focused - (S.calFocused || 0)), d = f + distTotal(); return d < 1 ? 100 : Math.round((f / d) * 100); };
+// Statuses that mean "the camera gave no reading" (not a distraction, not focus): they lower the tracking coverage.
+export const UNTRACKED = new Set(['calibrating', 'unknown', 'camBusy']);
+// "Camera not responding" is only said once the models have loaded and the session is past its first 20 s; before that it is just preparation.
+export const CAM_GRACE_MS = 20000;
+export const camSettled = (now = Date.now()) => !!S.camReadyAt && now - S.startedAt > CAM_GRACE_MS;
+export function statusLabel(k) {
+  if (k === 'calibrating' && S.cam && !S.camReadyAt) return 'Preparing camera…';
+  if (k === 'unknown' && !camSettled()) return 'Preparing camera…';
+  return STATUS_TEXT[k] || k;
+}
 // Shift phase timers forward (used while paused or during an eye break so they don't run down).
 export function freeze(ms) { S.phaseStart += ms; if (S.phaseEnd) S.phaseEnd += ms; }
 
@@ -71,11 +82,17 @@ export const tasksDone = () => (S.tasks || []).filter((t) => t.done).length;
 
 export const detectGap = () => (lowPower() ? 500 : document.hidden ? 450 : 220);   // ms between detection runs: ~4.5 Hz, 2 Hz low power / hidden
 export const statusKey = () => (S.paused ? 'paused' : S.phase === 'break' ? 'break' : S.state);
-export function clockText() {
+// Meeting / Away: the focus clock holds still and this separate timer counts how long you have been out (it only runs while meeting / away).
+export const offClockText = () => fmt(S.offSec || 0);
+export function focusClockText() {
   const now = S.lastTick;
   if (S.phase === 'break' || S.phaseEnd) return fmt(Math.ceil((S.phaseEnd - now) / 1000));
   return fmt(Math.floor((now - S.phaseStart) / 1000));
 }
+export const clockText = () => (S.meeting ? offClockText() : focusClockText());
+export const offLabel = () => (S.offKind === 'lunch' ? '🍴 Away' : '📞 Meeting');
+// A new focus stretch begins (after a break or time away): the break-suggestion ladder starts again at 60 min.
+export function resetStretch() { S.sinceSuggest = 0; S.suggestAt = 3600; S.suggestN = 0; S.stretchNotified = false; }
 
 export function closeEvent() {
   if (S.cur) { S.events.push(S.cur); S.cur = null; }

@@ -2,7 +2,7 @@ import { showRestoreRow } from './backup.js';
 // Garden screen (study flowers, due list).
 import { deleteSession, dueAt, loadSessions, studySessions, wiltOf } from '../store.js';
 import { Flower } from '../flower.js';
-import { streakInfo } from '../worklog.js';
+import { coverageOf, dateLabel, hhmm, streakInfo } from '../worklog.js';
 import { updateDueBadge } from './setup.js';
 import { A, scene } from './state.js';
 import { fitBloom, flowerFor, showBloom, startRevise } from './study.js';
@@ -24,7 +24,7 @@ export function showGarden() {
   const total = all.reduce((a, s) => a + s.focused, 0);
   const si = streakInfo(loadSessions(), now);
   $('#gstats').innerHTML = `
-    <div><b>${all.length}</b><span>flowers</span></div>
+    <div><b>${all.length}</b><span>flower${all.length === 1 ? '' : 's'}</span></div>
     <div><b>${mins(total)}</b><span>focused</span></div>
     <div title="${esc(streakTitle(si))}"><b>${streakText(si)}</b><span>day streak</span></div>`;
   const due = all.filter((s) => dueAt(s) <= now);
@@ -49,7 +49,7 @@ export function showGarden() {
       <canvas width="420" height="420"></canvas>
       <div class="info">
         <span class="t">${esc(s.topic)}</span>
-        <span class="m">${new Date(s.date).toLocaleDateString()} · ${mins(s.focused)} · ${esc(s.points.length)} points · ${esc(s.score)}% focus</span>
+        <span class="m">${dateLabel(s.date)} · ${mins(s.focused)} · ${s.points.length} point${s.points.length === 1 ? '' : 's'} · ${esc(s.score)}% focus${coverageOf(s) != null && coverageOf(s) < 90 ? ` (${coverageOf(s)}% tracked)` : ''}</span>
         <span class="due ${d <= 0 ? 'over' : ''}">${d <= 0 ? '🥀 Revision ' + (rel(d) === 'today' ? 'due today' : rel(d)) : '🌸 Next revision ' + rel(d)}</span>
         <div class="acts">
           <button class="primary rev">Revise</button>
@@ -75,7 +75,7 @@ export function viewFlower(s) {
   showBloom(s, 'view');
   scene.growth = Math.max(0.55, s.growth); scene.bloom = 1;
   scene.wilt = scene.targetWilt = wiltOf(s);
-  $('#bloomEyebrow').textContent = new Date(s.date).toLocaleString();
+  $('#bloomEyebrow').textContent = `${dateLabel(s.date)} · ${hhmm(s.date)}`;
   $('#bloomTitle').textContent = s.topic;
   $('#bloomSub').innerHTML = `${mins(s.focused)} focused · ${esc(s.score)}% focus score · goal: ${esc(s.goalMet || '-')}` +
     (s.nextTime ? `<br>Next time: ${esc(s.nextTime)}` : '') +

@@ -1,6 +1,6 @@
 // Today screen (work log, goals, 7-day chart, copy / export) and today-focus numbers.
 import { loadReviews, loadSessions, saveSettings, studySessions, workSessions } from '../store.js';
-import { dateLabel, dayMarkdown, dayStart, dur, hoursLabel, isoDate, lastDays, sessionsOn, standup, spanLabel, streakInfo, toCSV, totals, weeklyReport } from '../worklog.js';
+import { coverageNote, dateLabel, dayMarkdown, dayStart, discardedGaps, dur, hhmm, hoursLabel, isoDate, lastDays, reconcileOf, sessionsOn, standup, spanLabel, streakInfo, toCSV, totals, weekdayShort, weeklyReport } from '../worklog.js';
 import { S, scene, settings } from './state.js';
 import { openEod, reviewFor } from './eod.js';
 import { $, DAY, clamp, esc, setAccent, streakText, streakTitle, toast } from './ui.js';
@@ -46,7 +46,9 @@ export function showToday() {
       <span class="meta">focused ${dur(s.focused)} · meetings ${dur(s.meeting)}${s.away ? ` · away ${dur(s.away)}` : ''} · ⚡ ${(s.interruptions || []).length} · ✓ ${(s.tasks || []).filter((k) => k.done).length}/${(s.tasks || []).length}</span>
       ${(s.tasks || []).length ? `<span class="tasks">${s.tasks.map((k) => `<span class="${k.done ? 'done' : ''}">${k.done ? '✓' : '○'} ${esc(k.text)}</span>`).join('<br>')}</span>` : ''}
       ${s.nextStep ? `<span class="meta">➜ next: ${esc(s.nextStep)}</span>` : ''}
-    </div>`).join('') : '<p class="muted">No work sessions yet today. Start one from Home → Work.</p>';
+      ${coverageNote(s) ? `<span class="cov">📷 ${esc(coverageNote(s))}</span>` : ''}
+      ${reconcileOf(s) ? `<span class="recon">⏱ ${esc(reconcileOf(s))}</span>` : ''}
+    </div>${discardedGaps(s, now).map((g) => `<div class="tl gapRow" title="Sleep / idle time you chose to discard"><span class="when">${hhmm(g.from)}–${hhmm(g.to)}</span><span class="what">Away (not counted) ${dur(g.ms / 1000)}</span></div>`).join('')}`).join('') : '<p class="muted">No work sessions yet today. Start one from Home → Work.</p>';
 
   // daily goals
   const wGoal = settings.goals.work * 3600, sGoal = settings.goals.study * 3600;
@@ -68,11 +70,11 @@ export function showToday() {
   const goalPct = clamp(wGoal / maxS) * 100;
   $('#weekChart').innerHTML = `<i class="goalLine" style="bottom:${goalPct}%" title="Daily goal ${fmtGoalH(settings.goals.work)}"><em>goal ${hoursLabel(wGoal)}</em></i>` + days.map((d, i) => {
     const fh = clamp(d.focused / maxS) * 100, mh = Math.min(100 - fh, clamp(d.meeting / maxS) * 100);
-    const label = new Date(d.day).toLocaleDateString('en-GB', { weekday: 'short' });
+    const label = weekdayShort(d.day);
     return `<div class="bar ${i === 6 ? 'today' : ''}" title="${dateLabel(d.day)}: ${dur(d.focused)} focused, ${dur(d.meeting)} meetings">
       <div class="stack"><b style="bottom:calc(${fh + mh}% + 3px)">${hoursLabel(d.focused)}</b><i class="f" style="height:${fh}%;min-height:${d.focused > 0 ? 2 : 0}px"></i><i class="m" style="height:${mh}%;min-height:${d.meeting > 0 ? 2 : 0}px"></i></div><span>${label}</span></div>`;
   }).join('');
-  $('#weekChart').setAttribute('aria-label', 'Focused hours, last 7 days: ' + days.map((d) => `${new Date(d.day).toLocaleDateString('en-GB', { weekday: 'short' })} ${dur(d.focused)}`).join(', '));
+  $('#weekChart').setAttribute('aria-label', 'Focused hours, last 7 days: ' + days.map((d) => `${weekdayShort(d.day)} ${dur(d.focused)}`).join(', '));
   $('#standupText').value = standup(all, now);
 }
 for (const [id, key] of [['#goalWorkIn', 'work'], ['#goalStudyIn', 'study']]) {

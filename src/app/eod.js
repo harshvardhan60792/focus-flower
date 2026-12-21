@@ -1,6 +1,6 @@
 // End-of-day review: today's totals, everything completed, up to 3 highlights, tomorrow's first task, copy standup.
 import { loadReviews, saveReview, saveSettings, studySessions, workSessions } from '../store.js';
-import { dayReview, dur, isoDate, standup } from '../worklog.js';
+import { dateLabel, dayReview, dur, isoDate, standup } from '../worklog.js';
 import { notify } from './chrome.js';
 import { go } from './nav.js';
 import { settings } from './state.js';
@@ -14,7 +14,7 @@ export const reviewFor = (now = Date.now()) => loadReviews()[isoDate(now)] || nu
 export function openEod(now = Date.now()) {
   const model = dayReview(workSessions(), studySessions(), now);
   const saved = reviewFor(now);
-  $('#eodTitle').textContent = `Done for today · ${new Date(now).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' })}`;
+  $('#eodTitle').textContent = `Done for today · ${dateLabel(now)}`;
   $('#eodTotals').innerHTML = `
     <div><b>${dur(model.workFocused)}</b><span>work focus</span></div>
     <div><b>${dur(model.studyFocused)}</b><span>study focus</span></div>
@@ -44,6 +44,7 @@ $('#eodSave').onclick = () => {
   toast(tomorrow ? 'Saved. Tomorrow\'s first task is waiting in Work.' : 'Review saved');
 };
 $('#eodClose').onclick = () => closeModal(sheet);
+$('#bloomEod').onclick = () => { go('today'); openEod(); };
 $('#eodCopy').onclick = async () => {
   const hl = chosen(), t = $('#eodTomorrow').value.trim();
   let txt = standup(workSessions());

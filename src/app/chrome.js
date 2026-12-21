@@ -1,13 +1,13 @@
 // Notifications, tab title and favicon.
 import { widgetSupported } from '../widget.js';
-import { A, S, clockText, scoreNow, statusKey, tasksDone } from './state.js';
+import { A, S, clockText, offLabel, scoreNow, statusKey, tasksDone } from './state.js';
 import { $ } from './ui.js';
 import { toggleWidget } from './widgetui.js';
 // ----- notifications, tab title, favicon -----
 // Explain first, then ask: the browser prompt only appears after the user clicks "Allow".
 export function showCards() {
   const wantNotif = 'Notification' in window && Notification.permission === 'default' && !localStorage.getItem('ff.notifNotNow');
-  const wantTip = !wantNotif && !localStorage.getItem('ff.tipWidgetSeen') && widgetSupported() && !A.widget;
+  const wantTip = !wantNotif && !localStorage.getItem('ff.tipWidgetSeen') && widgetSupported() && !A.widget;   // never while the widget is open
   $('#notifCard').classList.toggle('hidden', !wantNotif);
   $('#firstTip').classList.toggle('hidden', !wantTip);
 }
@@ -54,7 +54,6 @@ export function setFavicon(key) {
   if (!link) { link = document.createElement('link'); link.rel = 'icon'; document.head.appendChild(link); }
   link.type = 'image/png'; link.href = favCache[key];
 }
-export const offName = () => (S.offKind === 'lunch' ? 'Away' : 'Meeting');
 
 export function updateChrome() {
   const k = statusKey();
@@ -62,7 +61,7 @@ export function updateChrome() {
   const work = S.kind === 'work';
   document.title = S.paused ? `⏸ Paused · ${clock}`
     : S.phase === 'break' ? `Break ${clock}`
-      : S.meeting ? `${S.offKind === 'lunch' ? '🍴 Away' : '📞 Meeting'} · ${clock}`
+      : S.meeting ? `${offLabel()} ${clock}`
         : work ? `${clock} · ${S.mode === 'pomodoro' ? 'Work' : S.mode === 'open' ? 'Open' : 'Flow'} · ✓ ${tasksDone()}/${S.tasks.length}`
           : `${clock} · ${S.mode === 'pomodoro' ? 'Focus' : 'Flow'} · ✿ ${scoreNow()}%`;
   setFavicon(k);

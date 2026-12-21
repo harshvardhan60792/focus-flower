@@ -5,6 +5,8 @@ import { setFavicon, setIdleChrome } from './chrome.js';
 import { showScreen } from './nav.js';
 import { updateDueBadge } from './setup.js';
 import { A, S, legendHook, scene, scoreNow, view } from './state.js';
+import { coverageNote, coverageOf, LOW_COVERAGE, POOR_COVERAGE, reconcileText } from '../worklog.js';
+import { trackingFields } from './session.js';
 import { maybeOfferEod } from './eod.js';
 import { shareState } from './share.js';
 import { $, $$, chipGroup, clamp, esc, fmt, linesOf, mins, setAccent } from './ui.js';
@@ -52,6 +54,7 @@ $('#recallDone').onclick = () => {
 
 // ---------- REFLECT ----------
 export const goalChips = chipGroup('goalMet', 'partly');
+const sessionTimesNow = () => trackingFields().times;
 export function showReflect() {
   setIdleChrome();
   showScreen('reflect');
@@ -65,15 +68,19 @@ export function showReflect() {
     lookingAway: 'Your mind wandered. Write the very next small step on paper before each block.',
     sleepy: 'You got sleepy. Try studying earlier, sit upright with good light, and take Flowtime breaks when tired.',
   };
+  const cov = coverageOf({ camSec: S.camSec, trackedSec: S.trackedSec }), poor = cov != null && cov < POOR_COVERAGE, covNote = coverageNote({ camSec: S.camSec, trackedSec: S.trackedSec });
   let tip = 'Strong session! Keep the same setup next time.';
   if (worst && worst[1] > 30) tip = TIP[worst[0]];
   else if (S.fatiguePeak > 0.55) tip = 'You got tired near the end. Try a shorter block or study at a fresher time of day.';
   if (!S.cam) tip = 'Camera was off, so focus was counted on trust. Turn the webcam on for real feedback.';
+  if (poor) tip = `The camera could only track ${cov}% of this session, so these numbers are a rough guide, not a verdict. Check that the camera sees your face, the light is good and no other app is using it.`;
   $('#summary').innerHTML = `
     <div><b>${mins(S.focused)}</b><span>focused</span></div>
-    <div><b>${score}%</b><span>focus score</span></div>
+    <div><b>${score}%</b><span>focus score${cov != null && cov < LOW_COVERAGE ? ' (of tracked time)' : ''}</span></div>
     <div><b>${S.points.length}</b><span>points recalled</span></div>
     <div><b>${S.events.length}</b><span>distractions${S.events.length ? ': ' + Object.entries(counts).map(([k, v]) => `${label[k]} ×${v}`).join(', ') : ''}</span></div>
+    ${covNote ? `<div class="cov">📷 ${covNote}</div>` : ''}
+    ${reconcileText(sessionTimesNow()) ? `<div class="recon">⏱ ${esc(reconcileText(sessionTimesNow()))}</div>` : ''}
     <div class="tip">💡 ${tip}</div>`;
   $('#nextTime').value = '';
   S.score = score;
@@ -84,7 +91,7 @@ $('#saveBtn').onclick = () => {
     id: S.id, topic: S.topic, goal: S.goal, date: Date.now(), start: S.startedAt, end: S.endedAt || Date.now(), type: S.type, mode: S.mode,
     focused: Math.round(S.focused), total: Math.round(S.total), away: Math.round(S.lunchSec || 0), score: S.score, gaps: S.gaps || [],
     distractions: Object.fromEntries(Object.entries(S.dist).map(([k, v]) => [k, Math.round(v)])),
-    events: S.events.length, fatiguePeak: +S.fatiguePeak.toFixed(2),
+    events: S.events.length, fatiguePeak: +S.fatiguePeak.toFixed(2), ...trackingFields(),
     points: S.points, goalMet: goalChips.get(), nextTime: $('#nextTime').value.trim(),
     palette: S.palette, seed: scene.flower.seed, growth: clamp(S.focused / S.target), stage: 0, lastReview: null, reviews: [],
   };
@@ -114,6 +121,10 @@ export function showBloom(s, kind) {
   shareState.session = s;
   Object.assign(scene, { flower: flowerFor(s), growth: Math.min(scene.growth, g), targetGrowth: g, health: 1, bloom: 0, wilt: kind === 'revive' ? scene.wilt : 0, targetWilt: 0, cx: () => view.W / 2, baseY: () => scene.baseYv, scale: 0.95, dim: 1 });
   const next = INTERVALS[Math.min(s.stage, INTERVALS.length - 1)];
+  const covEl = $('#bloomCov'), cn = coverageNote(s);
+  covEl.textContent = cn ? `📷 ${cn}${coverageOf(s) < POOR_COVERAGE ? ': treat the focus score as a rough guide.' : '.'}` : ''; covEl.classList.toggle('hidden', !cn);
+  const late = new Date().getHours() >= 17;
+  $('#bloomEod').classList.toggle('hidden', !(late && kind === 'new'));
   const work = s.kind === 'work';
   $('#bloomGarden').classList.toggle('hidden', work);
   $('#bloomToday').classList.toggle('hidden', !work);

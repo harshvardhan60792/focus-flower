@@ -1,16 +1,16 @@
 // Pop-out (Document Picture-in-Picture) widget wiring.
 import { openWidget, widgetSupported } from '../widget.js';
-import { startBreak } from './breaks.js';
-import { notify, offName } from './chrome.js';
+import { endBreak, startBreak } from './breaks.js';
+import { notify } from './chrome.js';
 import { endSession, logInterruption, persist, setAway, setMeeting, togglePause } from './session.js';
-import { A, GOOD, NEUTRAL, S, STATUS_TEXT, clockText, currentTask, detectGap, growthNow, lowPower, scoreNow, seedGrowth, statusKey, tasksDone } from './state.js';
+import { A, GOOD, NEUTRAL, S, clockText, currentTask, detectGap, focusClockText, growthNow, lowPower, offLabel, scoreNow, seedGrowth, statusKey, statusLabel, tasksDone } from './state.js';
 import { goalSec, todayFocused } from './today.js';
 import { $, REDUCED, clamp, setIcon, toast } from './ui.js';
 import { completeTask } from './work.js';
 // ----- pop-out A.widget (Document Picture-in-Picture) -----
 export const widgetActions = {
   togglePause,
-  takeBreak: () => startBreak(),
+  takeBreak: () => startBreak(), endBreak: () => endBreak(),
   completeTask, toggleMeeting: () => setMeeting(), toggleAway: () => setAway(), interrupt: () => logInterruption(),
   finish: () => {
     const work = S.kind === 'work';
@@ -29,8 +29,9 @@ export function widgetModel() {
     work: work ? { task: t ? t.text : S.tasks.length ? 'All tasks done 🎉' : 'No task set', canDone: !!t, done: tasksDone(), total: S.tasks.length, ints: S.interruptions.length, meeting: !!S.meeting && S.offKind === 'meeting' } : null,
     away: !!S.meeting && S.offKind === 'lunch', offBusy: !!S.meeting, reduced: REDUCED,
     goal: { done: todayFocused(), target: goalSec() },
-    phaseLabel: brk ? 'Break' : S.meeting ? offName() : (S.mode === 'pomodoro' ? 'Focus' : work && S.mode === 'open' ? 'Open' : 'Flow'), isBreak: brk,
-    clock: clockText(), state: k, statusText: STATUS_TEXT[k] || k, paused: S.paused,
+    phaseLabel: brk ? 'Break' : S.meeting ? offLabel() : (S.mode === 'pomodoro' ? 'Focus' : work && S.mode === 'open' ? 'Open' : 'Flow'), isBreak: brk,
+    clock: clockText(), state: k, statusText: statusLabel(k), paused: S.paused,
+    note: S.meeting ? `Focus clock paused at ${focusClockText()}` : '',
     score: scoreNow(), grown: Math.round(clamp(S.focused / S.target) * 100),
     seed: S.seed, palette: S.palette, growth: seedGrowth(growthNow()),
     healthy: S.paused || brk || GOOD.has(S.state) || NEUTRAL.has(S.state),
@@ -57,7 +58,7 @@ export function closeWidget() { const w = A.widget; A.widget = null; w?.close();
 export function syncWidgetUi() {
   setIcon($('#popBtn'), 'popout', A.widget ? 'Close the pop-out widget (W)' : 'Always-on-top mini widget (W)');
   $('#popBtn').classList.toggle('on', !!A.widget);
-  if (A.widget) $('#widgetTip').classList.add('hidden');
+  if (A.widget) { $('#widgetTip').classList.add('hidden'); $('#firstTip').classList.add('hidden'); }      // no tips about the widget while it is open
 }
 $('#popBtn').onclick = toggleWidget;
 // First time the user switches away: leave a hint (opening needs a click, so we can't auto-open).

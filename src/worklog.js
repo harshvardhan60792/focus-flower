@@ -3,7 +3,9 @@
 const DAY = 86400000;
 export const dayStart = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
 export const hhmm = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-export const dateLabel = (ts) => new Date(ts).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+// One date format everywhere, in the reader's own locale: "Mon, 21 Dec" (en-GB) / "Mon, Dec 21" (en-US); the year only when it is not the current one.
+export const dateLabel = (ts, now = Date.now()) => new Date(ts).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...(new Date(ts).getFullYear() !== new Date(now).getFullYear() ? { year: 'numeric' } : {}) });
+export const weekdayShort = (ts) => new Date(ts).toLocaleDateString(undefined, { weekday: 'short' });
 export const isoDate = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 export function dur(sec) {
@@ -108,15 +110,19 @@ export function streakInfo(sessions, now = Date.now()) {
   const by = focusByDay(sessions);
   const ok = (d) => (by.get(d) || 0) >= STREAK_MIN_SEC;
   const usedWeeks = new Set(), frozen = [];
-  let n = 0, d = dayStart(now);
-  if (!ok(d)) d = dayStart(d - 1);                          // nothing yet today does not break it
+  const today = dayStart(now), todayOk = ok(today);
+  let n = 0, d = today;
+  if (!todayOk) d = dayStart(d - 1);                        // nothing yet today does not break it
   for (let guard = 0; guard < 4000; guard++) {
     if (ok(d)) { n++; d = dayStart(d - 1); continue; }
     const wk = weekStart(d), prev = dayStart(d - 1);
-    if (n > 0 && !usedWeeks.has(wk) && ok(prev)) { usedWeeks.add(wk); frozen.push(d); d = prev; continue; }   // freeze bridges a single missed day
+    // A freeze bridges a single missed day. It also bridges yesterday while today is still empty (so the streak is not shown as lost
+    // in the morning): then the shown streak is the one through yesterday, and today counts once it reaches 5 minutes.
+    const bridgesYesterday = !todayOk && d === dayStart(today - 1);
+    if ((n > 0 || bridgesYesterday) && !usedWeeks.has(wk) && ok(prev)) { usedWeeks.add(wk); frozen.push(d); d = prev; continue; }
     break;
   }
-  return { count: n, frozen, freezeLeft: !usedWeeks.has(weekStart(now)) };
+  return { count: n, frozen, freezeLeft: !usedWeeks.has(weekStart(now)), todayDone: todayOk };
 }
 
 // Evening reminder: due when it is past the chosen time, less than 5 focused minutes were done today, and it has not fired today.
@@ -125,6 +131,38 @@ export function shouldRemind({ on, time = '20:00', now = Date.now(), focusedSec 
   const [h, m] = String(time).split(':').map((x) => +x || 0);
   const t = new Date(now); t.setHours(h, m, 0, 0);
   return now >= t.getTime() && focusedSec < STREAK_MIN_SEC && lastDay !== isoDate(now);
+}
+
+// ---------- camera coverage + time reconciliation (pure, so they can be unit-tested) ----------
+// A session stores camSec (focus-phase seconds where the camera was meant to be watching) and trackedSec (of those, seconds with a real
+// reading: not calibrating / not responding / busy). Sessions saved before round 7 have neither: coverage is then unknown (null).
+export const coverageOf = (s) => (s && s.camSec > 0 ? Math.max(0, Math.min(100, Math.round(100 * (s.trackedSec || 0) / s.camSec))) : null);
+export const LOW_COVERAGE = 90, POOR_COVERAGE = 50;
+export const coverageNote = (s) => { const c = coverageOf(s); return c != null && c < LOW_COVERAGE ? `Camera tracked ${c}% of this session` : ''; };
+
+// Where every second of the wall clock went. Parts are whole seconds; "notCounted" (discarded sleep gaps, paused time, time the app was closed,
+// and any rounding) is the remainder, so the parts always add up to the wall clock.
+export function reconcile(x) {
+  const r = (v) => Math.max(0, Math.round(v || 0));
+  const wall = Math.max(0, Math.round(((x.endedAt || 0) - (x.startedAt || 0)) / 1000));
+  const parts = { focused: r(x.focused), offTask: r(x.offTask), meeting: r(x.meeting), away: r(x.away), breaks: r(x.breaks) };
+  const sum = Object.values(parts).reduce((a, b) => a + b, 0);
+  return { wall: Math.max(wall, sum), ...parts, notCounted: Math.max(0, wall - sum) };
+}
+// "Focused 2h 10m + meetings 30m + away 41m + breaks 10m + not counted 45m = 4h 16m on the clock". Zero parts are left out.
+export function reconcileText(t) {
+  if (!t || !(t.wall > 0)) return '';
+  const rows = [['focused', t.focused], ['distracted / unclear', t.offTask], ['meetings', t.meeting], ['away', t.away], ['breaks', t.breaks], ['not counted', t.notCounted]];
+  const used = rows.filter(([, v]) => v > 0);
+  return used.length ? `${used.map(([k, v], i) => `${i ? '+ ' : ''}${k} ${dur(v)}`).join(' ')} = ${dur(t.wall)} on the clock` : '';
+}
+// Reconciliation of a saved session (null for sessions saved before round 7).
+export const reconcileOf = (s) => (s && s.times ? reconcileText(s.times) : '');
+
+// Discarded sleep / idle gaps of a session as timeline rows: [{ from, to, ms }].
+export function discardedGaps(s, dayTs = null) {
+  const a = dayTs == null ? -Infinity : dayStart(dayTs), b = dayTs == null ? Infinity : a + DAY;
+  return (s.gaps || []).filter((g) => g.choice === 'discard' && g.to > g.from && g.from >= a && g.from < b).map((g) => ({ from: g.from, to: g.to, ms: g.ms || g.to - g.from }));
 }
 
 export function totals(list) {
@@ -226,7 +264,7 @@ export function weeklyReport(work, study, now = Date.now(), goalSec = 4 * 3600, 
   const tf = days.reduce((a, d) => a + d.focused, 0), tm = days.reduce((a, d) => a + d.meeting, 0);
   const hit = days.filter((d) => d.focused >= goalSec).length;
   L.push(`**Focused:** ${dur(tf)} · **Meetings:** ${dur(tm)} · **Days at goal (${dur(goalSec)}):** ${hit}/7`, '', '## Focused hours per day');
-  for (const d of days) L.push(`- ${new Date(d.day).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}: ${dur(d.focused)} focused, ${dur(d.meeting)} meetings`);
+  for (const d of days) L.push(`- ${dateLabel(d.day, now)}: ${dur(d.focused)} focused, ${dur(d.meeting)} meetings`);
   const done = [], reasons = {};
   let ints = 0;
   for (const d of days) {
@@ -246,7 +284,7 @@ export function weeklyReport(work, study, now = Date.now(), goalSec = 4 * 3600, 
     if (s.date >= from && s.date < to && !revised.has(s.topic)) revised.set(s.topic, 0);
   }
   const hl = days.map((d) => ({ d, r: reviews[isoDate(d.day)] })).filter((x) => x.r && (x.r.highlights || []).length);
-  if (hl.length) { L.push('', '## Highlights (from your end-of-day reviews)'); for (const { d, r } of hl) for (const h of r.highlights) L.push(`- ${new Date(d.day).toLocaleDateString('en-GB', { weekday: 'short' })}: ${h}`); }
+  if (hl.length) { L.push('', '## Highlights (from your end-of-day reviews)'); for (const { d, r } of hl) for (const h of r.highlights) L.push(`- ${weekdayShort(d.day)}: ${h}`); }
   L.push('', '## Study topics');
   if (revised.size) for (const [t, n] of revised) L.push(`- ${t}${n ? ` (revised ${n}×)` : ' (studied)'}`); else L.push('- None');
   return L.join('\n') + '\n';

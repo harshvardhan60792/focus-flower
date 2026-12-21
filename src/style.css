@@ -104,6 +104,7 @@ button.primary.big { padding: 14px; font-size: 16px; }
 .hudTime { min-width: 118px; }
 .phase { font-size: 11px; text-transform: uppercase; letter-spacing: 2.5px; color: var(--accent); }
 .phase.break { color: var(--good); }
+.phase.off { color: #b48cff; }
 .clock { font-family: var(--mono); font-size: 48px; font-weight: 300; letter-spacing: -2px; line-height: 1.05; margin: 2px 0 0; font-variant-numeric: tabular-nums; }
 .hudTime .small { font-size: 12px; margin-top: 1px; }
 .stats { display: grid; grid-template-columns: repeat(3, auto); gap: 4px 22px; padding: 0 0 0 20px; border-left: 1px solid var(--line); }
@@ -153,6 +154,8 @@ button.primary.big { padding: 14px; font-size: 16px; }
   font-size: 14.5px; line-height: 1.45; animation: rise .35s ease;
 }
 .nudge button { margin-top: 10px; }
+.nudge.quiet { top: 160px; max-width: 400px; padding: 9px 14px; font-size: 13px; background: rgba(30, 18, 28, .55); color: var(--muted); }
+.nudge.quiet button { margin-top: 6px; padding: 6px 12px; font-size: 12.5px; }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 8px); } }
 
 .mirrorBox {
@@ -182,6 +185,9 @@ h2 { font-family: var(--serif); font-weight: 400; font-size: 34px; margin: 0; }
 .summary div { background: rgba(255,255,255,.035); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
 .summary b { display: block; font-family: var(--mono); font-size: 20px; font-weight: 500; }
 .summary span { font-size: 12.5px; color: var(--muted); }
+.summary .cov, .summary .recon { grid-column: 1 / -1; font-size: 13px; line-height: 1.5; color: var(--muted); background: transparent; border-style: dashed; }
+.summary .cov { color: var(--warn); }
+.covNote { color: var(--warn); font-size: 13px; margin: -6px 0 10px; }
 .summary .tip { grid-column: 1 / -1; font-size: 14px; line-height: 1.5; color: var(--ink); }
 
 /* Bloom */
@@ -286,6 +292,10 @@ h2 { font-family: var(--serif); font-weight: 400; font-size: 34px; margin: 0; }
 .tl .meta { font-size: 12.5px; color: var(--muted); }
 .tl .tasks { font-size: 13px; color: var(--muted); line-height: 1.55; }
 .tl .tasks .done { color: var(--ink); }
+.tl .recon { font-size: 12px; color: var(--muted); opacity: .85; }
+.tl .cov { font-size: 12.5px; color: var(--warn); }
+.tl.gapRow { background: transparent; border-style: dashed; opacity: .7; padding: 8px 14px; flex-direction: row; gap: 12px; align-items: baseline; }
+.tl.gapRow .what { font-family: inherit; font-size: 13.5px; color: var(--muted); }
 .chartWrap { display: flex; gap: 8px; height: 190px; padding-top: 6px; }
 .axis { display: flex; flex-direction: column; justify-content: space-between; height: 160px; font-size: 11px; color: var(--muted); font-family: var(--mono); text-align: right; min-width: 30px; }
 .weekChart { position: relative; flex: 1; min-width: 0; display: flex; align-items: stretch; gap: 8px; height: 190px; border-left: 1px solid var(--line); padding-left: 6px; }

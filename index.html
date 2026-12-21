@@ -257,11 +257,13 @@
       <p class="eyebrow" id="bloomEyebrow"></p>
       <h2 id="bloomTitle"></h2>
       <p class="sub" id="bloomSub"></p>
+      <p class="covNote hidden" id="bloomCov"></p>
       <p class="legend hidden" id="bloomLegend"></p>
       <div class="row center">
         <button class="ghost" id="bloomSave">⬇ Save image</button>
         <button class="ghost" data-go="garden" id="bloomGarden">See garden</button>
         <button class="ghost hidden" data-go="today" id="bloomToday">See Today</button>
+        <button class="ghost hidden" id="bloomEod">🌙 Done for today</button>
         <button class="primary" data-go="home">New session</button>
       </div>
     </div>
@@ -287,7 +289,7 @@
         <span class="lbl">Interruptions</span>
         <ul id="wrapInts" class="intlog"></ul>
       </div>
-      <div class="row end"><span class="muted" id="wrapCount"></span><button class="primary" id="wrapSave">Save work log</button></div>
+      <div class="row end"><span class="muted" id="wrapCount"></span><button class="ghost hidden" id="wrapEod">Save &amp; done for today 🌙</button><button class="primary" id="wrapSave">Save work log</button></div>
     </div>
   </section>
 

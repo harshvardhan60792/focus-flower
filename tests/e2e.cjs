@@ -460,9 +460,112 @@ async function shareFlow() {
   await browser.close();
 }
 
+// ---------- round 7 ----------
+const activeId = (page) => page.evaluate(() => document.activeElement && (document.activeElement.id || document.activeElement.tagName));
+async function round7Flow() {
+  section = 'round7';
+  const { browser, page, errs } = await launch(FACE);
+  await page.goto(URL); await sleep(600);
+  // Study / Work tabs: roving tabindex, arrow keys, Home / End
+  const ti = await page.evaluate(() => [...document.querySelectorAll('#modeSwitch [role=tab]')].map((b) => b.tabIndex));
+  check('tabs: only the selected tab is in the Tab order', ti[0] === 0 && ti[1] === -1, String(ti));
+  await page.focus('.top [data-go=today]'); await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+  check('tabs: Tab reaches the selected tab', (await activeId(page)) === 'tabStudy', await activeId(page));
+  await page.keyboard.press('ArrowRight');
+  check('tabs: ArrowRight selects + focuses Work', (await activeId(page)) === 'tabWork' && (await page.getAttribute('#tabWork', 'aria-selected')) === 'true' && (await page.evaluate(() => document.getElementById('tabWork').tabIndex)) === 0);
+  await page.keyboard.press('Home'); check('tabs: Home -> Study', (await activeId(page)) === 'tabStudy');
+  await page.keyboard.press('End'); check('tabs: End -> Work', (await activeId(page)) === 'tabWork');
+  await page.keyboard.press('Home'); await page.keyboard.press('Tab');
+  check('tabs: Tab leaves the tablist into the form', (await activeId(page)) === 'topic', await activeId(page));
+  // focus returns to the opener: ? sheet, break overlay, gap card, end-of-day review
+  await page.focus('.top [data-go=garden]'); await page.keyboard.press('Shift+Slash'); await sleep(200);
+  await page.keyboard.press('Escape'); await sleep(150);
+  check('focus returns after closing the ? sheet', (await page.evaluate(() => document.activeElement.dataset.go)) === 'garden');
+  await page.fill('#topic', 'Focus test'); await noCam(page); await page.click('#setup button[type=submit]'); await sleep(1500);
+  await page.focus('#breakBtn'); await page.keyboard.press('Enter'); await sleep(300);
+  check('break: focus moves into the overlay', (await activeId(page)) === 'skipBreak', await activeId(page));
+  await page.keyboard.press('Enter'); await sleep(300);
+  check('break: focus returns to the Break button', (await activeId(page)) === 'breakBtn', await activeId(page));
+  await page.focus('#pauseBtn');
+  await page.evaluate(() => { const real = Date.now.bind(Date); const off = (2 * 3600 + 3 * 60) * 1000; Date.now = () => real() + off; }); await sleep(1500);
+  check('gap card shown', await visible(page, '#gapCard'));
+  await page.focus('[data-gap=discard]'); await page.keyboard.press('Enter'); await sleep(400);
+  check('gap card: focus returns to what had it before', (await activeId(page)) === 'pauseBtn', await activeId(page));
+  await page.click('#endBtn'); await page.fill('#recallText', 'a point'); await page.click('#recallDone'); await page.click('#saveBtn'); await sleep(800);
+  await page.click('.top [data-go=today]'); await sleep(400);
+  await page.focus('#eodBtn'); await page.keyboard.press('Enter'); await sleep(300); await page.keyboard.press('Escape'); await sleep(200);
+  check('EOD review: focus returns to its button', (await activeId(page)) === 'eodBtn', await activeId(page));
+  // garden: plural, date + backup label
+  await page.click('.top [data-go=garden]'); await sleep(500);
+  check('garden header says "1 flower"', /\b1\s*\n?\s*flower\b(?!s)/.test(await page.innerText('#gstats')), await page.innerText('#gstats'));
+  check('garden date uses the one date format', /[A-Z][a-z]{2},? (\d{1,2} [A-Z][a-z]{2}|[A-Z][a-z]{2} \d{1,2})/.test(await page.innerText('.bed .m')), await page.innerText('.bed .m'));
+  await page.evaluate(() => { const d = new Date(); const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; localStorage.setItem('focusflower.autobackup.v1', JSON.stringify({ [k]: localStorage.getItem('focusflower.sessions.v1') })); });
+  await page.click('.top [data-go=home]'); await page.click('.top [data-go=garden]'); await sleep(400);
+  const opt = await page.innerText('#restoreSel option');
+  check('backup label says how many sessions in total', /1 session total/.test(opt), opt);
+  check('no page errors', errs.length === 0, errs.join(' | '));
+  await browser.close();
+}
+
+async function meetingFlow() {
+  section = 'meeting';
+  const { browser, page, errs } = await launch(FACE);
+  await page.goto(URL); await sleep(500);
+  await page.evaluate(() => localStorage.setItem('focusflower.settings.v1', JSON.stringify({ appMode: 'work', work: { useCam: false } })));
+  await page.reload(); await sleep(600);
+  await page.fill('#wIntent', 'Meeting clock'); await page.click('#setupWork button[type=submit]'); await sleep(2500);
+  const clock0 = await page.innerText('#clock');
+  await page.keyboard.press('KeyM'); await sleep(2600);
+  const t1 = await page.title(), c1 = await page.innerText('#clock'), r1 = await page.innerText('#round');
+  check('meeting: title "📞 Meeting m:ss"', /^📞 Meeting \d+:\d\d$/.test(t1), t1);
+  check('meeting: HUD clock is the meeting timer', /^0:0[1-9]$/.test(c1) && /meeting/i.test(await page.innerText('#phase')), c1);
+  check('meeting: focus clock held still and named', /Focus clock paused at 0:0\d/.test(r1), r1);
+  await sleep(2000);
+  check('meeting: focus clock does not advance', (await page.innerText('#round')) === r1);
+  await page.keyboard.press('KeyM'); await sleep(500);
+  const c2 = await page.innerText('#clock');
+  check('after the meeting the focus clock resumes where it was', /^0:0\d$/.test(c2), clock0 + ' -> ' + c2);
+  await page.keyboard.press('KeyL'); await sleep(2200);
+  check('away: title "🍴 Away m:ss"', /^🍴 Away \d+:\d\d$/.test(await page.title()), await page.title());
+  await page.keyboard.press('KeyL'); await sleep(300);
+  // break reminder card: first notifies, repeats are quiet; "Not today" switches them off
+  await page.evaluate(() => { __ff.S.sinceSuggest = 3601; }); await sleep(900);
+  const n1 = await page.innerText('#nudge');
+  check('break reminder: real duration + three actions', /going for 1h 0\dm/.test(n1) && /Take break/.test(n1) && /Snooze 30 min/.test(n1) && /Not today/.test(n1), n1);
+  check('break reminder: first one is not quiet', !(await page.evaluate(() => document.querySelector('#nudge').classList.contains('quiet'))));
+  await page.evaluate(() => { __ff.S.sinceSuggest = 9100; }); await sleep(900);
+  check('break reminder: repeat is quiet with spacing 90 min', /going for 2h 3\dm/.test(await page.innerText('#nudge')) && (await page.evaluate(() => document.querySelector('#nudge').classList.contains('quiet') && __ff.S.suggestAt > 9100 + 7000)));
+  await page.click('#gentleOff'); await sleep(300);
+  await page.evaluate(() => { __ff.S.sinceSuggest = __ff.S.suggestAt + 10; }); await sleep(900);
+  check('"Not today" stops further suggestions', !(await visible(page, '#nudge')));
+  check('no page errors', errs.length === 0, errs.join(' | '));
+  await browser.close();
+}
+
+async function nextStepFlow() {
+  section = 'nextstep';
+  const { browser, page, errs } = await launch(FACE);
+  await page.goto(URL); await sleep(500);
+  const mk = (id, ago, nextStep) => ({ id, kind: 'work', topic: 'T' + id, date: Date.now() - ago * 3600e3 - 1800e3, end: Date.now() - ago * 3600e3, focused: 900, total: 1000, tasks: [], notes: '', nextStep, points: [], palette: 0, seed: 3, growth: 0.6, stage: 0, reviews: [] });
+  await seedLS(page, 'focusflower.sessions.v1', [mk('a', 5, 'Send the report to Priya'), mk('b', 2, ''), mk('c', 1, '')]);
+  await seedLS(page, settingsKey, { appMode: 'work' });
+  await page.reload(); await sleep(700);
+  check('next step survives later sessions that had none', /Send the report to Priya/.test(await page.innerText('#nextStepCard')) && (await visible(page, '#nextStepCard')), await page.innerText('#nextStepCard'));
+  await page.fill('#wIntent', 'x'); await page.click('#setupWork button[type=submit]'); await sleep(1500);
+  await page.click('#endBtn'); await sleep(500); await page.click('#wrapSave'); await sleep(900);
+  await page.keyboard.press('KeyN'); await sleep(500);
+  check('starting a session does not dismiss it', await visible(page, '#nextStepCard'));
+  await page.click('#nsAdd'); await sleep(200);
+  check('"Add as task" uses it', /Send the report to Priya/.test(await page.innerText('#wTaskList')) && !(await visible(page, '#nextStepCard')));
+  await page.reload(); await sleep(700);
+  check('and it does not come back', !(await visible(page, '#nextStepCard')));
+  check('no page errors', errs.length === 0, errs.join(' | '));
+  await browser.close();
+}
+
 (async () => {
   const only = process.argv[2];
-  const flows = { study: studyFlow, work: workFlow, resume: resumeFlow, gap: gapFlow, away: awayFlow, data: dataFlow, onboarding: onboardFlow, options: optionsFlow, keys: keysFlow, break: breakFlow, layout: layoutFlow, eod: eodFlow, share: shareFlow, ...(process.env.OFFLINE ? { offline: offlineFlow } : {}) };
+  const flows = { study: studyFlow, work: workFlow, resume: resumeFlow, gap: gapFlow, away: awayFlow, data: dataFlow, onboarding: onboardFlow, options: optionsFlow, keys: keysFlow, break: breakFlow, layout: layoutFlow, eod: eodFlow, share: shareFlow, round7: round7Flow, meeting: meetingFlow, nextstep: nextStepFlow, ...(process.env.OFFLINE ? { offline: offlineFlow } : {}) };
   for (const [k, fn] of Object.entries(flows)) {
     if (only && only !== k) continue;
     try { await fn(); } catch (e) { fails.push(`${k}: threw ${e.message}`); console.log(` FAIL ${k} threw`, e.stack.split('\n').slice(0, 4).join(' | ')); }

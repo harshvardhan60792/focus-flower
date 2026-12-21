@@ -3,6 +3,7 @@ import { exportAll, importAll, markExported, snoozeExportReminder, exportReminde
 import { showGarden } from './garden.js';
 import { updateDueBadge } from './setup.js';
 import { $, toast, esc } from './ui.js';
+import { dateLabel } from '../worklog.js';
 
 export function exportBackup() {
   const a = document.createElement('a');
@@ -22,11 +23,16 @@ $('#importFile').onchange = async (e) => {
   e.target.value = '';
 };
 
+// "Mon, 21 Dec · 14 sessions total (3 that day)": a backup holds everything saved up to that day, so say so.
+const backupLabel = (b) => {
+  const [y, m, d] = b.day.split('-').map(Number);
+  return `${dateLabel(new Date(y, m - 1, d).getTime())} · ${b.sessions} session${b.sessions === 1 ? '' : 's'} total${b.onDay ? ` (${b.onDay} that day)` : ''}`;
+};
 // Garden: the "Restore from automatic backup" row (hidden when there is nothing to restore).
 export function showRestoreRow() {
   const list = listAutoBackups();
   $('#restoreRow').classList.toggle('hidden', !list.length);
-  $('#restoreSel').innerHTML = list.map((b) => `<option value="${esc(b.day)}">${esc(b.day)} · ${b.sessions} session${b.sessions === 1 ? '' : 's'}</option>`).join('');
+  $('#restoreSel').innerHTML = list.map((b) => `<option value="${esc(b.day)}">${esc(backupLabel(b))}</option>`).join('');
 }
 $('#restoreBtn').onclick = () => {
   const day = $('#restoreSel').value; if (!day) return;
