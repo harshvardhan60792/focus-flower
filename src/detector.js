@@ -70,6 +70,7 @@ export class FocusDetector {
     this.camError = null;       // 'busy' | 'ended' when the camera is unusable (e.g. a meeting app has it)
     this.phoneEnabled = true;
     this.onCamLost = null;
+    this.minGap = 220;          // ms between detection runs
     this.reset();
   }
 
@@ -101,6 +102,9 @@ export class FocusDetector {
     this.yawnGate.reset(); this.phoneHits = [];
     this.last = performance.now(); this.lastVT = -1; this.vtAt = performance.now();
   }
+
+  setMinGap(ms) { this.minGap = ms; }
+  setLowPower(on) { this.lowPower = !!on; }
 
   setPhone(on) { this.phoneEnabled = !!on; if (on) this.loadPhone(); }
 
@@ -187,7 +191,10 @@ export class FocusDetector {
       return this.snapshot();
     }
     if (!this.ready) return this.snapshot();
-    if (now - this.last < 150) return this.snapshot();   // at most ~6 runs per second
+    // ~4.5 runs per second normally (less when hidden / low power). On a slow CPU (no GPU delegate) the gap
+    // stretches so detection never uses more than ~10% of one core.
+    const gap = Math.max(this.minGap, Math.min(1000, (this.runMs || 0) / (this.lowPower ? 0.06 : 0.10)));
+    if (now - this.last < gap) return this.snapshot();
     const dt = Math.min(1, (now - this.last) / 1000);    // real elapsed time, robust at 5 Hz
     this.last = now;
 
@@ -199,7 +206,10 @@ export class FocusDetector {
       return this.snapshot();
     }
 
+    const t0 = performance.now();
     const res = this.face.detectForVideo(this.video, now);
+    const took = performance.now() - t0;
+    this.runMs = this.runMs ? this.runMs * 0.85 + took * 0.15 : took;
     const lm = res.faceLandmarks?.[0];
     const w = this.video.videoWidth, h = this.video.videoHeight;
     const T = this.timers;
@@ -256,9 +266,13 @@ export class FocusDetector {
     }
 
     // Phone check every 3 s (heavier model, can be turned off)
-    if (this.phoneEnabled && this.phoneModel && !this.phoneBusy && now - (this.phoneAt || 0) > 3000) {
+    // The phone model is heavy: every 3 s on a fast machine, stretched so it stays under ~4% of one core (2% low power).
+    const phoneGap = Math.max(this.lowPower ? 6000 : 3000, Math.min(9000, (this.phoneMs || 0) / (this.lowPower ? 0.02 : 0.04)));
+    if (this.phoneEnabled && this.phoneModel && !this.phoneBusy && m.face && now - (this.phoneAt || 0) > phoneGap) {
       this.phoneBusy = true; this.phoneAt = now;
+      const p0 = performance.now();
       this.phoneModel.detect(this.video, 6, 0.45).then((preds) => {
+        this.phoneMs = this.phoneMs ? this.phoneMs * 0.7 + (performance.now() - p0) * 0.3 : performance.now() - p0;
         const p = preds.find((x) => x.class === 'cell phone');
         this.phoneHits.push(p ? 1 : 0);
         if (this.phoneHits.length > 3) this.phoneHits.shift();

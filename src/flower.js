@@ -12,6 +12,18 @@ const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const ease = (t) => t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
 
+// Respect "reduce motion": no spin, no twinkle.
+export const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// rgba() strings are expensive to build per particle: quantise colour/alpha and cache them.
+const styleCache = new Map();
+function rgba(r, g, b, a) {
+  const key = ((r >> 3) << 15) | ((g >> 3) << 10) | ((b >> 3) << 5) | Math.min(31, (a * 32) | 0);
+  let v = styleCache.get(key);
+  if (!v) { v = `rgba(${(r >> 3) << 3},${(g >> 3) << 3},${(b >> 3) << 3},${(Math.min(31, (a * 32) | 0)) / 32})`; styleCache.set(key, v); }
+  return v;
+}
+
 export const PALETTES = [
   { name: 'rose',     outer: [255, 92, 138],  inner: [255, 196, 120], stem: [90, 220, 150] },
   { name: 'violet',   outer: [170, 110, 255], inner: [255, 150, 220], stem: [110, 210, 190] },
@@ -78,7 +90,7 @@ export class Flower {
     return [x, u];
   }
 
-  draw(ctx, W, H, t, { growth = 1, health = 1, bloomWords = 0, wilt = 0, scale = 1, cx = W / 2, baseY = H * 0.92, spin = true } = {}) {
+  draw(ctx, W, H, t, { growth = 1, health = 1, bloomWords = 0, wilt = 0, scale = 1, cx = W / 2, baseY = H * 0.92, spin = true, twinkle = true } = {}) {
     const g = clamp(growth);
     const S = Math.min(W, H * 0.9) * 0.85 * scale;
     const droop = (1 - health) * 0.35 + wilt * 0.6;
@@ -91,19 +103,28 @@ export class Flower {
     const [hx, hy] = this.stemPt(1, sway);
     const head = { x: hx, y: hy * stemH };
 
-    const proj = (x, y, z) => {
-      // rotate around vertical axis, then tilt toward viewer
-      const cr = Math.cos(rot), sr = Math.sin(rot);
+    // rotate around the vertical axis, then tilt toward the viewer (writes into `o` to avoid allocating per particle)
+    const cr = Math.cos(rot), sr = Math.sin(rot), ct = Math.cos(tilt), st = Math.sin(tilt);
+    const projTo = (x, y, z, o) => {
       const x1 = x * cr - z * sr, z1 = x * sr + z * cr;
-      const ct = Math.cos(tilt), st = Math.sin(tilt);
       const y2 = y * ct - z1 * st, z2 = y * st + z1 * ct;
       const persp = 1 / (1 + z2 * 0.35);
-      return [cx + x1 * S * persp, baseY - y2 * S * persp, z2, persp];
+      o[0] = cx + x1 * S * persp; o[1] = baseY - y2 * S * persp; o[2] = z2; o[3] = persp;
+      return o;
     };
+    const proj = (x, y, z) => projTo(x, y, z, [0, 0, 0, 0]);
+    const PO = [0, 0, 0, 0];
     const grey = (c) => {
       const m = (c[0] + c[1] + c[2]) / 3;
       return c.map((v) => Math.round(lerp(m * 0.55, v, sat)));
     };
+    const COL = [0, 0, 0];
+    const greyTo = (r, g, b, o) => {
+      const m = (r + g + b) / 3 * 0.55;
+      o[0] = lerp(m, r, sat); o[1] = lerp(m, g, sat); o[2] = lerp(m, b, sat);
+      return o;
+    };
+    const coreC = grey([255, 230, 170]);
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -111,18 +132,19 @@ export class Flower {
     // Motes
     for (const m of this.motes) {
       const y = (m.y + t * 0.02 * (0.5 + m.s)) % 1;
-      const [px, py] = proj(m.x * 0.7, y * 0.9, m.z * 0.7);
+      const [px, py] = projTo(m.x * 0.7, y * 0.9, m.z * 0.7, PO);
       const a = 0.25 * Math.sin(y * Math.PI) * (0.4 + g);
-      ctx.fillStyle = `rgba(255,240,220,${a})`;
+      ctx.fillStyle = rgba(255, 240, 220, a);
       ctx.fillRect(px, py, 1.6, 1.6);
     }
 
-    const pts = [];
+    const sprout = 1 + Math.max(0, 0.35 - g) * 4;           // young plants: chunkier particles so it reads as alive
     const stemC = grey(this.pal.stem);
     for (const q of this.parts) {
       let x, y, z, col, size = 1.6, alpha = 0.55;
       if (q.kind === 'stem') {
         if (q.u > clamp(g / 0.3) + 0.02) continue;
+        size = 1.6 * sprout;
         const [sx, sy] = this.stemPt(q.u, sway);
         x = sx + Math.cos(q.a) * q.rad; z = Math.sin(q.a) * q.rad; y = sy * stemH;
         col = stemC; alpha = 0.5;
@@ -139,11 +161,11 @@ export class Flower {
         x = sx + ox * q.u * len + px * wv;
         y = sy * stemH + rise + py * wv;
         z = oz * q.u * len + pz * wv;
-        col = stemC; alpha = Math.abs(q.v) > 0.85 ? 0.6 : 0.35;
+        col = stemC; alpha = Math.abs(q.v) > 0.85 ? 0.6 : 0.35; size = 1.6 * sprout;
       } else if (q.kind === 'petal') {
         const L = this.layers[q.li];
         const budG = ease(clamp((g - 0.28) / 0.12));
-        if (budG <= 0) continue;
+        if (budG <= 0 || q.j > 0.03 + 0.97 * Math.pow(budG, 2.2)) continue;      // a young bud is sparse, not a white blob
         const open = ease(clamp((g - L.open[0]) / (L.open[1] - L.open[0])));
         const phi = lerp(0.12 + q.li * 0.03, L.phi, open) + droop * 0.5;
         const len = L.len * lerp(0.45, 1, open) * budG;
@@ -158,32 +180,31 @@ export class Flower {
         z = dz * q.u * len + szv * q.v * halfW - dz * cup;
         const c0 = this.pal.inner, c1 = this.pal.outer;
         const k = clamp(q.u * 0.8 + (2 - q.li) * 0.15);
-        col = grey([lerp(c0[0], c1[0], k), lerp(c0[1], c1[1], k), lerp(c0[2], c1[2], k)]);
-        alpha = q.edge ? 0.75 : 0.32;
+        col = greyTo(lerp(c0[0], c1[0], k), lerp(c0[1], c1[1], k), lerp(c0[2], c1[2], k), COL);
+        alpha = (q.edge ? 0.75 : 0.32) * (0.3 + 0.7 * budG);
         size = q.edge ? 1.8 : 1.5;
       } else {
         const cg = ease(clamp((g - 0.6) / 0.3));
         if (cg <= 0) continue;
         x = head.x + Math.cos(q.a + t * 0.4) * q.rr * cg; z = Math.sin(q.a + t * 0.4) * q.rr * cg;
         y = head.y + 0.01 + (0.05 - q.rr) * 0.3;
-        col = grey([255, 230, 170]); alpha = 0.8; size = 2;
+        col = coreC; alpha = 0.8; size = 2;
       }
-      const tw = 0.75 + 0.25 * Math.sin(t * 2 + q.j * 40);
-      const [px, py, pz, ps] = proj(x, y, z);
-      pts.push([pz, px, py, col, alpha * tw, size * ps * (S / 600 + 0.4)]);
-    }
-    pts.sort((a, b) => b[0] - a[0]);
-    for (const [, px, py, col, a, s] of pts) {
-      ctx.fillStyle = `rgba(${col[0] | 0},${col[1] | 0},${col[2] | 0},${a})`;
-      ctx.fillRect(px - s / 2, py - s / 2, s, s);
+      const tw = twinkle ? 0.75 + 0.25 * Math.sin(t * 2 + q.j * 40) : 0.88;
+      projTo(x, y, z, PO);
+      const px = PO[0], py = PO[1], ps = PO[3];
+      // additive blending ('lighter') is order-independent, so no depth sort is needed
+      const sz = size * ps * (S / 600 + 0.4);
+      ctx.fillStyle = rgba(col[0] | 0, col[1] | 0, col[2] | 0, alpha * tw);
+      ctx.fillRect(px - sz / 2, py - sz / 2, sz, sz);
     }
 
     // Soft glow at the head
     const [gx, gy] = proj(head.x, head.y + 0.03, 0);
-    const glowR = S * 0.3 * (0.3 + g);
+    const glowR = S * 0.3 * (0.3 + Math.max(g, 0.2));
     const grd = ctx.createRadialGradient(gx, gy, 0, gx, gy, glowR);
     const gc = grey(this.pal.outer);
-    grd.addColorStop(0, `rgba(${gc[0]},${gc[1]},${gc[2]},${0.18 * g * sat})`);
+    grd.addColorStop(0, `rgba(${gc[0]},${gc[1]},${gc[2]},${0.18 * Math.max(g, 0.25) * sat})`);
     grd.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = grd;
     ctx.fillRect(gx - glowR, gy - glowR, glowR * 2, glowR * 2);

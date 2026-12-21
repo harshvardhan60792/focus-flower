@@ -1,4 +1,4 @@
-import { Flower, PALETTES } from './flower.js';
+import { Flower, PALETTES, reducedMotion } from './flower.js';
 import { FocusDetector } from './detector.js';
 import { setNoise, chime } from './audio.js';
 import { openWidget, widgetSupported } from './widget.js';
@@ -7,7 +7,7 @@ import {
   loadSettings, saveSettings, exportAll, importAll, INTERVALS, saveLive, loadLive, clearLive,
   studySessions, workSessions, workSuggestions, pendingNextStep,
 } from './store.js';
-import { dayMarkdown, toCSV, standup, lastDays, sessionsOn, totals, dur, hhmm, dateLabel, isoDate, endOf, dayStart } from './worklog.js';
+import { dayMarkdown, toCSV, standup, lastDays, sessionsOn, totals, dur, hhmm, dateLabel, isoDate, endOf, dayStart, streak, hoursLabel, weeklyReport } from './worklog.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -17,7 +17,9 @@ const fmt = (sec) => {
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
 };
-const mins = (sec) => (sec >= 3600 ? `${(sec / 3600).toFixed(1)}h` : `${Math.round(sec / 60)}m`);
+const mins = (sec) => (sec >= 86400 ? `${(sec / 86400).toFixed(1)}d` : sec >= 3600 ? `${(sec / 3600).toFixed(1)}h` : `${Math.round(sec / 60)}m`);
+const REDUCED = reducedMotion();
+const isMobile = () => innerWidth <= 560;
 const DAY = 86400000;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const linesOf = (t) => t.split('\n').map((l) => l.replace(/^[-*•\d.)\s]+/, '').trim()).filter((l) => l.length > 1);
@@ -26,30 +28,27 @@ const linesOf = (t) => t.split('\n').map((l) => l.replace(/^[-*•\d.)\s]+/, '')
 const bg = $('#bg');
 const ctx = bg.getContext('2d');
 let W = 0, H = 0, DPR = 1;
-const bgCache = document.createElement('canvas');   // radial vignette, redrawn only on resize
 function resize() {
   DPR = Math.min(2, window.devicePixelRatio || 1);
   W = innerWidth; H = innerHeight;
   bg.width = W * DPR; bg.height = H * DPR;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  bgCache.width = bg.width; bgCache.height = bg.height;
-  const g = bgCache.getContext('2d');
-  const grd = g.createRadialGradient(bg.width / 2, bg.height * 0.55, 0, bg.width / 2, bg.height * 0.55, Math.max(bg.width, bg.height) * 0.75);
-  grd.addColorStop(0, '#120e18'); grd.addColorStop(1, '#050408');
-  g.fillStyle = grd; g.fillRect(0, 0, bg.width, bg.height);
 }
 addEventListener('resize', resize);
 resize();
 
 const WORK_DEFAULTS = { timer: 'open', focusMin: 50, breakMin: 10, rounds: 4, useCam: true, usePhone: false, single: false, awaySec: 30, eyeBreak: false, nudgeSound: false };
-const settings = { appMode: 'study', type: 'screen', mode: 'pomodoro', focusMin: 25, breakMin: 5, rounds: 2, useCam: true, usePhone: true, eyeBreak: true, nudgeSound: true, ...loadSettings() };
-settings.work = { ...WORK_DEFAULTS, ...(settings.work || {}) };
+const settings = { appMode: 'study', type: 'screen', mode: 'pomodoro', focusMin: 25, breakMin: 5, rounds: 2, useCam: true, usePhone: true, eyeBreak: true, nudgeSound: true, lowPower: false, lastTopic: '', lastGoal: '', ...loadSettings() };
+settings.work = { ...WORK_DEFAULTS, lastIntent: '', lastTasks: [], ...(settings.work || {}) };
+settings.goals = { work: 4, study: 2, ...(settings.goals || {}) };       // daily focus goals, hours
+const lowPower = () => !!settings.lowPower;
 
 // What the background shows
 const scene = {
   flower: new Flower({ seed: 7, palette: 0, words: ['recall', 'focus', 'space it out', 'test yourself', 'rest', 'breathe', 'grow'], petals: 7 }),
   growth: 1, health: 1, bloom: 1, wilt: 0, targetWilt: 0, cx: () => W * 0.32, baseY: () => H * 0.95, scale: 1.0, dim: 0.55,
 };
+const FLOWER_SCREENS = new Set(['home', 'session', 'bloom', 'recall', 'reflect', 'wrapup']);   // others hide the big flower
 
 function setAccent(pal) {
   const p = PALETTES[pal % PALETTES.length];
@@ -66,6 +65,7 @@ function go(name) {
     clearLive();
   }
   screen = name;
+  if (!FLOWER_SCREENS.has(name)) scene.dim = 0;
   if (!S.active && name !== 'session') setIdleChrome();
   $$('.screen').forEach((el) => el.classList.toggle('hidden', el.id !== name));
   if (name === 'home') showHome();
@@ -87,7 +87,7 @@ function toast(msg, ms = 2600) {
 // chips
 function chipGroup(name, value, onChange) {
   const g = document.querySelector(`.chips[data-name="${name}"]`);
-  const set = (v) => { g.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v)); };
+  const set = (v) => { g.querySelectorAll('button').forEach((b) => { const on = b.dataset.v === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); };
   set(value);
   g.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -110,12 +110,18 @@ function showHome() {
   applyAppMode();
   Object.assign(scene, {
     flower: scene.homeFlower || (scene.homeFlower = new Flower({ seed: 7, palette: 0, words: ['recall', 'focus', 'space it out', 'test yourself', 'rest', 'breathe', 'grow'], petals: 7 })),
-    growth: 1, health: 1, bloom: 1, wilt: 0, targetWilt: 0, cx: () => (W > 860 ? W * 0.3 : W / 2), baseY: () => H * 1.02, scale: 0.78, dim: 0.75,
+    growth: 1, health: 1, bloom: 1, wilt: 0, targetWilt: 0, cx: () => (W > 860 ? W * 0.3 : W / 2), baseY: () => H * 1.02, scale: isMobile() ? 0.6 : 0.78, dim: isMobile() ? 0.4 : 0.75,
   });
   const topics = [...new Set(studySessions().map((s) => s.topic))];
   $('#topics').innerHTML = topics.map((t) => `<option value="${esc(t)}">`).join('');
   for (const k of ['focusMin', 'breakMin', 'rounds']) $('#' + k).value = settings[k];
-  for (const k of ['useCam', 'usePhone', 'eyeBreak', 'nudgeSound']) $('#' + k).checked = settings[k];
+  for (const k of ['useCam', 'usePhone', 'eyeBreak', 'nudgeSound', 'lowPower']) $('#' + k).checked = settings[k];
+  if (!$('#topic').value) $('#topic').value = settings.lastTopic || '';
+  if (!$('#goal').value) $('#goal').value = settings.lastGoal || '';
+  const q = $('#quickStudy');
+  q.classList.toggle('hidden', !settings.lastTopic);
+  q.textContent = `↻ Start again: ${settings.lastTopic}`;
+  q.setAttribute('aria-label', `Start again: ${settings.lastTopic}`);
   updateModeHint();
   updateDueBadge();
   showResumeCard();
@@ -129,14 +135,22 @@ function updateDueBadge() {
 
 $('#setup').addEventListener('submit', (e) => {
   e.preventDefault();
+  const topic = $('#topic').value.trim() || 'Study', goal = $('#goal').value.trim();
   Object.assign(settings, {
     type: typeChips.get(), mode: modeChips.get(),
     focusMin: +$('#focusMin').value || 25, breakMin: +$('#breakMin').value || 5, rounds: +$('#rounds').value || 1,
     useCam: $('#useCam').checked, usePhone: $('#usePhone').checked, eyeBreak: $('#eyeBreak').checked, nudgeSound: $('#nudgeSound').checked,
+    lowPower: $('#lowPower').checked, lastTopic: topic, lastGoal: goal,
   });
   saveSettings(settings);
-  startSession($('#topic').value.trim() || 'Study', $('#goal').value.trim());
+  startSession(topic, goal);
 });
+// One click: same topic, goal and settings as last time
+$('#quickStudy').onclick = () => {
+  if (!settings.lastTopic) return;
+  $('#topic').value = settings.lastTopic; $('#goal').value = settings.lastGoal || '';
+  $('#setup').requestSubmit();
+};
 
 
 // ----- Study | Work switch + Work setup -----
@@ -144,6 +158,11 @@ const isWork = () => settings.appMode === 'work';
 $('#modeSwitch').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   settings.appMode = b.dataset.v; saveSettings(settings); applyAppMode();
+});
+$('#modeSwitch').addEventListener('keydown', (e) => {       // arrow keys move between tabs
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  settings.appMode = settings.appMode === 'study' ? 'work' : 'study'; saveSettings(settings); applyAppMode();
+  $(settings.appMode === 'work' ? '#tabWork' : '#tabStudy').focus();
 });
 const wModeChips = chipGroup('wmode', settings.work.timer, () => updateWorkModeHint());
 function updateWorkModeHint(v = wModeChips.get()) {
@@ -156,22 +175,23 @@ function updateWorkModeHint(v = wModeChips.get()) {
 }
 function applyAppMode() {
   const work = isWork();
-  $$('#modeSwitch button').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.appMode));
+  $$('#modeSwitch button').forEach((b) => { const on = b.dataset.v === settings.appMode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
   $('#setup').classList.toggle('hidden', work);
   $('#setupWork').classList.toggle('hidden', !work);
   $('#heroTitle').innerHTML = work ? 'Do the work.<br />Let it <em>run quietly</em>.' : 'Grow a flower<br />from what you <em>remember</em>.';
   $('#heroSub').textContent = work
     ? 'A background-friendly work timer. It only notices when you leave your desk, steps aside for meetings, logs interruptions, and turns what you finished into a flower.'
     : 'A study timer that notices when you drift, suggests breaks when you\'re tired, and turns the points you recall into petals.';
+  document.body.dataset.mode = work ? 'work' : 'study';
   if (work) showWorkSetup();
 }
 
 let wTasks = [];                                     // task texts for the session being set up
 function renderWTasks() {
   $('#wTaskList').innerHTML = wTasks.map((t, i) =>
-    `<li><span>${esc(t)}</span><button type="button" data-a="up" data-i="${i}" title="Move up">↑</button>` +
-    `<button type="button" data-a="down" data-i="${i}" title="Move down">↓</button>` +
-    `<button type="button" data-a="del" data-i="${i}" title="Remove">✕</button></li>`).join('');
+    `<li><span>${esc(t)}</span><button type="button" data-a="up" data-i="${i}" title="Move up" aria-label="Move task up">↑</button>` +
+    `<button type="button" data-a="down" data-i="${i}" title="Move down" aria-label="Move task down">↓</button>` +
+    `<button type="button" data-a="del" data-i="${i}" title="Remove" aria-label="Remove task">✕</button></li>`).join('');
   const sug = workSuggestions().filter((t) => !wTasks.some((x) => x.toLowerCase() === t.toLowerCase()));
   $('#wSuggest').innerHTML = sug.map((t) => `<button type="button" data-t="${esc(t)}" title="Unfinished from an earlier session">${esc(t)}</button>`).join('');
 }
@@ -197,7 +217,12 @@ function showWorkSetup() {
   wModeChips.set(w.timer); updateWorkModeHint(w.timer);
   $('#wFocusMin').value = w.focusMin; $('#wBreakMin').value = w.breakMin; $('#wRounds').value = w.rounds;
   $('#wUseCam').checked = w.useCam; $('#wUsePhone').checked = w.usePhone; $('#wSingle').checked = w.single;
-  $('#wEye').checked = w.eyeBreak; $('#wSound').checked = w.nudgeSound; $('#wAway').value = w.awaySec;
+  $('#wEye').checked = w.eyeBreak; $('#wSound').checked = w.nudgeSound; $('#wAway').value = w.awaySec; $('#wLow').checked = settings.lowPower;
+  if (!$('#wIntent').value) $('#wIntent').value = w.lastIntent || '';
+  const qw = $('#quickWork');
+  qw.classList.toggle('hidden', !w.lastIntent);
+  qw.textContent = `↻ Start again: ${w.lastIntent}`;
+  qw.setAttribute('aria-label', `Start again: ${w.lastIntent}`);
   $('#wIntents').innerHTML = [...new Set(workSessions().map((s) => s.topic))].map((t) => `<option value="${esc(t)}">`).join('');
   renderWTasks();
   const ns = pendingNextStep(), card = $('#nextStepCard');
@@ -220,10 +245,18 @@ $('#setupWork').addEventListener('submit', (e) => {
     useCam: $('#wUseCam').checked, usePhone: $('#wUsePhone').checked, single: $('#wSingle').checked,
     eyeBreak: $('#wEye').checked, nudgeSound: $('#wSound').checked, awaySec: +$('#wAway').value || 30,
   });
+  const intent = $('#wIntent').value.trim() || 'Work';
+  settings.lowPower = $('#wLow').checked;
+  settings.work.lastIntent = intent;
   saveSettings(settings);
   const ns = pendingNextStep(); if (ns) updateSession(ns.id, (x) => { x.nextSeen = true; });   // you've seen the reminder
-  startWorkSession($('#wIntent').value.trim() || 'Work', wTasks.splice(0));
+  startWorkSession(intent, wTasks.splice(0));
 });
+$('#quickWork').onclick = () => {
+  const w = settings.work; if (!w.lastIntent) return;
+  $('#wIntent').value = w.lastIntent;
+  $('#setupWork').requestSubmit();
+};
 
 
 // ---------- SESSION ----------
@@ -234,13 +267,15 @@ const video = $('#cam');
 let detector = null;
 let widget = null;                 // Document Picture-in-Picture widget, if open
 const GAP_MS = 3000;               // a tick this late = page was suspended / computer slept
+const GAP_PROMPT_MS = 120000;      // ...and this late = ask what to do with the missing time
+const IDLE_UNKNOWN_MS = 10 * 60000; // 10 min with no usable detection = also ask
 const TICK_MS = 200;               // ticker period (also gives ~5 detections per second)
 
 const STATUS_TEXT = {
   focused: 'Focused', away: 'Away from desk', phone: 'Phone in hand', lookingAway: 'Looking away',
   sleepy: 'Eyes closing', calibrating: 'Calibrating: look at your screen', off: 'Camera off: honour mode', paused: 'Paused',
   unknown: 'Camera not responding', camBusy: 'Camera busy / in a meeting', break: 'On a break',
-  meeting: 'In a meeting (not flagged)', interrupted: 'Interrupted (not counted)',
+  meeting: 'In a meeting (not flagged)', interrupted: 'Interrupted (not counted)', lunch: 'Away / lunch (not counted)',
 };
 const NUDGES = {
   away: 'Your flower is waiting for you 🌱',
@@ -250,7 +285,7 @@ const NUDGES = {
 };
 const GOOD = new Set(['focused', 'off']);                       // counts as focused
 // neither focused nor distracted. 'meeting' / 'interrupted' (Work) hold the flower still instead of greying it.
-const NEUTRAL = new Set(['calibrating', 'unknown', 'camBusy', 'meeting', 'interrupted']);
+const NEUTRAL = new Set(['calibrating', 'unknown', 'camBusy', 'meeting', 'interrupted', 'lunch']);
 const DISTRACTED = new Set(['away', 'phone', 'lookingAway', 'sleepy']);
 
 const distTotal = () => Object.values(S.dist).reduce((a, b) => a + b, 0);
@@ -260,13 +295,45 @@ const scoreNow = () => { const d = S.focused + distTotal(); return d < 1 ? 100 :
 // Shift phase timers forward (used while paused or during an eye break so they don't run down).
 function freeze(ms) { S.phaseStart += ms; if (S.phaseEnd) S.phaseEnd += ms; }
 
-// ----- notifications, tab title, favicon -----
-async function askNotify() {
-  if (!('Notification' in window) || Notification.permission !== 'default') return;
-  if (localStorage.getItem('ff.notifAsked')) return;       // ask once, never nag
-  localStorage.setItem('ff.notifAsked', '1');
-  try { await Notification.requestPermission(); } catch { /* old browsers */ }
+// A living bud from the very first second: map growth 0..1 onto 0.32..1 for drawing.
+const seedGrowth = (g) => 0.32 + 0.68 * g;
+function announce(msg) {                                   // screen-reader live region
+  const el = $('#live'); if (!el) return;
+  el.textContent = '';
+  setTimeout(() => { el.textContent = msg; }, 40);
 }
+// Today's focused seconds of this kind (finished sessions + the live one), for the goal ring / widget
+const goalKind = () => (S.active && S.kind === 'study' ? 'study' : 'work');
+const goalSec = () => (settings.goals[goalKind()] || 1) * 3600;
+let goalBase = { kind: '', at: 0, sec: 0 };
+function finishedToday(kind) {
+  const all = loadSessions().filter((s) => (s.kind || 'study') === kind);
+  if (kind === 'work') return totals(sessionsOn(all, Date.now())).focused;
+  const a = dayStart(Date.now());
+  return all.filter((s) => s.date >= a && s.date < a + DAY).reduce((x, s) => x + (s.focused || 0), 0);
+}
+function todayFocused() {
+  const kind = goalKind();
+  if (goalBase.kind !== kind || Date.now() - goalBase.at > 30000) goalBase = { kind, at: Date.now(), sec: finishedToday(kind) };
+  return goalBase.sec + (S.active ? S.focused : 0);
+}
+
+// ----- notifications, tab title, favicon -----
+// Explain first, then ask: the browser prompt only appears after the user clicks "Allow".
+function showCards() {
+  const wantNotif = 'Notification' in window && Notification.permission === 'default' && !localStorage.getItem('ff.notifNotNow');
+  const wantTip = !wantNotif && !localStorage.getItem('ff.tipWidgetSeen') && widgetSupported() && !widget;
+  $('#notifCard').classList.toggle('hidden', !wantNotif);
+  $('#firstTip').classList.toggle('hidden', !wantTip);
+}
+$('#notifAllow').onclick = async () => {
+  $('#notifCard').classList.add('hidden');
+  try { await Notification.requestPermission(); } catch { /* old browsers */ }
+  showCards();
+};
+$('#notifNo').onclick = () => { localStorage.setItem('ff.notifNotNow', '1'); showCards(); };
+$('#tipClose').onclick = () => { localStorage.setItem('ff.tipWidgetSeen', '1'); showCards(); };
+$('#tipOpen').onclick = () => { localStorage.setItem('ff.tipWidgetSeen', '1'); showCards(); toggleWidget(); };
 function notify(title, body, tag, force = false) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   if (!force && !(document.hidden || !document.hasFocus())) return;   // you're already looking at it
@@ -279,7 +346,7 @@ function notify(title, body, tag, force = false) {
 const FAV_COL = {
   focused: '#5fe0a0', lookingAway: '#ffbe5c', calibrating: '#ffbe5c', phone: '#ff6b6b', away: '#ff6b6b',
   sleepy: '#7aa8ff', paused: '#a39aa6', off: '#a39aa6', unknown: '#a39aa6', camBusy: '#a39aa6', break: '#8ad6c4', idle: '#ff5c8a',
-  meeting: '#b48cff', interrupted: '#ffbe5c',
+  meeting: '#b48cff', interrupted: '#ffbe5c', lunch: '#8ad6c4',
 };
 const favCache = {};
 let favKey = '';
@@ -302,6 +369,8 @@ function setFavicon(key) {
   if (!link) { link = document.createElement('link'); link.rel = 'icon'; document.head.appendChild(link); }
   link.type = 'image/png'; link.href = favCache[key];
 }
+const offName = () => (S.offKind === 'lunch' ? 'Away' : 'Meeting');
+const detectGap = () => (lowPower() ? 500 : document.hidden ? 450 : 220);   // ms between detection runs: ~4.5 Hz, 2 Hz low power / hidden
 const statusKey = () => (S.paused ? 'paused' : S.phase === 'break' ? 'break' : S.state);
 function clockText() {
   const now = S.lastTick;
@@ -314,7 +383,7 @@ function updateChrome() {
   const work = S.kind === 'work';
   document.title = S.paused ? `⏸ Paused · ${clock}`
     : S.phase === 'break' ? `Break ${clock}`
-      : S.meeting ? `📞 Meeting · ${clock}`
+      : S.meeting ? `${S.offKind === 'lunch' ? '🍴 Away' : '📞 Meeting'} · ${clock}`
         : work ? `${clock} · ${S.mode === 'pomodoro' ? 'Work' : S.mode === 'open' ? 'Open' : 'Flow'} · ✓ ${tasksDone()}/${S.tasks.length}`
           : `${clock} · ${S.mode === 'pomodoro' ? 'Focus' : 'Flow'} · ✿ ${scoreNow()}%`;
   setFavicon(k);
@@ -328,7 +397,7 @@ async function startSession(topic, goal) {
   for (const k of Object.keys(S)) delete S[k];            // fresh state
   Object.assign(S, {
     active: true, finishing: false, id: 's' + now.toString(36), topic, goal, palette, seed: now % 100000,
-    kind: 'study', sound: settings.nudgeSound, eye: settings.eyeBreak,
+    kind: 'study', sound: settings.nudgeSound, eye: settings.eyeBreak, startedAt: now,
     type: settings.type, mode: settings.mode, cam: settings.useCam, phone: settings.usePhone,
     focusSec: settings.focusMin * 60, breakSec: settings.breakMin * 60, rounds: settings.rounds,
     round: 1, phase: 'focus', phaseStart: now, phaseEnd: null, eyeEnd: 0, lastTick: now,
@@ -336,10 +405,10 @@ async function startSession(topic, goal) {
     dist: { away: 0, phone: 0, lookingAway: 0, sleepy: 0 }, events: [], cur: null,
     state: settings.useCam ? 'calibrating' : 'off', fatigue: 0, fatiguePeak: 0,
     sinceEye: 0, tiredT: 0, tiredOffered: false, breaks: 0, noise: false,
+    meeting: false, offKind: null, lunchSec: 0, gapSec: 0, gaps: [], gap: null, lastDetectAt: now,
   });
   S.phaseEnd = S.mode === 'pomodoro' ? now + S.focusSec * 1000 : null;
   S.target = S.mode === 'pomodoro' ? S.focusSec * S.rounds : 50 * 60;
-  askNotify();                                            // we're inside a click: allowed to prompt
   await bootSession(false);
 }
 
@@ -359,12 +428,12 @@ async function startWorkSession(intent, tasks) {
     dist: { away: 0, phone: 0, lookingAway: 0, sleepy: 0 }, events: [], cur: null,
     state: w.useCam ? 'calibrating' : 'off', fatigue: 0, fatiguePeak: 0,
     sinceEye: 0, tiredT: 0, tiredOffered: false, breaks: 0, noise: false,
-    meeting: false, meetingSec: 0, meetings: 0, interruptedSec: 0, graceUntil: 0, sinceSuggest: 0,
+    meeting: false, offKind: null, meetingSec: 0, meetings: 0, interruptedSec: 0, graceUntil: 0, sinceSuggest: 0,
+    lunchSec: 0, gapSec: 0, gaps: [], gap: null, lastDetectAt: now,
     interruptions: [], tasks: tasks.map((text, i) => ({ id: i + 1, text, done: false })),
   });
   S.phaseEnd = S.mode === 'pomodoro' ? now + S.focusSec * 1000 : null;
   S.target = S.mode === 'pomodoro' ? S.focusSec * S.rounds : 3600;
-  askNotify();
   await bootSession(false);
 }
 
@@ -397,24 +466,35 @@ async function resumeCamera() {
   catch { S.retryAt = Date.now(); }                       // tick() shows "camera busy" and keeps retrying
   S.retrying = false;
 }
-function setMeeting(on = !S.meeting) {
-  if (!isWorkS() || S.phase === 'break' || on === !!S.meeting) return;
-  S.meeting = on;
+// Meeting (work) and Away / lunch (both modes) share one mechanism: the camera is released,
+// nothing is flagged, the flower neither grows nor greys. Lunch also freezes the phase clock.
+function setOffline(kind, on) {
+  if (!S.active || S.phase === 'break') return;
+  if (kind === 'meeting' && S.kind !== 'work') return;
+  if (on === !!S.meeting || (!on && S.offKind !== kind)) return;
+  S.meeting = on; S.offKind = on ? kind : null;
   closeEvent(); hideNudge();
   if (on) {
-    S.meetings++; S.busy = false;
-    if (S.cam) detector?.stop();                           // let the meeting app have the camera
-    S.state = 'meeting';
+    if (kind === 'meeting') S.meetings++;
+    S.busy = false;
+    if (S.cam) detector?.stop();                           // let the other app have the camera
+    S.state = kind === 'lunch' ? 'lunch' : 'meeting';
+    if (kind === 'lunch') { S.sinceEye = 0; S.sinceSuggest = 0; }
   } else {
     S.state = S.cam ? 'calibrating' : 'off';
+    S.lastDetectAt = Date.now();
     resumeCamera();
   }
   S.lastTick = Date.now();
   if (S.sound) chime('soft');
-  toast(on ? '📞 Meeting mode: nothing is flagged, the flower holds still.' : 'Back to work. Detection resumed.', 2400);
+  toast(on ? (kind === 'lunch' ? '🍴 Away: time is logged as away, the flower waits for you.' : '📞 Meeting mode: nothing is flagged, the flower holds still.')
+    : 'Back to work. Detection resumed.', 2400);
   refresh(); widget?.update(); persist();
 }
+const setMeeting = (on = !(S.meeting && S.offKind === 'meeting')) => setOffline('meeting', on);
+const setAway = (on = !(S.meeting && S.offKind === 'lunch')) => setOffline('lunch', on);
 $('#meetBtn').onclick = () => setMeeting();
+$('#awayBtn').onclick = () => setAway();
 $('#camMeeting').onclick = () => setMeeting(true);
 
 let reasonTimer = null;
@@ -440,8 +520,9 @@ $('#intBtn').onclick = () => logInterruption();
 // Shared by new + resumed sessions: builds the UI and starts the ticker / camera.
 async function bootSession(resumed) {
   setAccent(S.palette);
-  scene.flower = new Flower({ seed: S.seed, palette: S.palette, petals: 8, density: 0.8 });
-  Object.assign(scene, { growth: resumed ? growthNow() : 0, health: 1, bloom: 0, wilt: 0, targetWilt: 0, cx: () => W / 2, baseY: () => H * 0.9, scale: 1.05, dim: 1 });
+  scene.flower = new Flower({ seed: S.seed, palette: S.palette, petals: 8, density: lowPower() ? 0.4 : 0.65 });
+  Object.assign(scene, { growth: resumed ? growthNow() : 0, health: 1, bloom: 0, wilt: 0, targetWilt: 0, cx: () => W / 2, baseY: () => (isMobile() ? H * 0.56 : H * 0.9), scale: isMobile() ? 1.0 : 1.05, dim: 1 });
+  detector?.setMinGap(detectGap()); detector?.setLowPower(lowPower());
   $('#sTopic').textContent = S.topic;
   $('#sGoal').textContent = S.goal ? '🎯 ' + S.goal : '';
   const work = S.kind === 'work';
@@ -454,8 +535,10 @@ async function bootSession(resumed) {
   $('#breakBtn').textContent = S.mode === 'pomodoro' ? 'Break now' : 'Take break';
   $('#noiseBtn').classList.remove('on'); $('#noiseBtn').textContent = '🔈 Noise';
   $('#pauseBtn').textContent = S.paused ? 'Resume' : 'Pause';
-  $('#mirrorBox').classList.toggle('hidden', !S.cam);
-  $('#meetBtn').textContent = S.meeting ? '📞 End meeting' : '📞 Meeting';
+  $('#mirrorBox').classList.toggle('hidden', !S.cam || lowPower());
+  $('#meetBtn').textContent = S.meeting && S.offKind === 'meeting' ? '📞 End meeting' : '📞 Meeting';
+  $('#gapCard').classList.add('hidden');
+  if (S.gap) showGapCard();
   $('#overlay').classList.add('hidden');
   $('#camNotice').classList.add('hidden');
   hideNudge();
@@ -464,15 +547,18 @@ async function bootSession(resumed) {
   if (S.phase === 'break') showBreakOverlay();
   else if (S.eyeEnd) showEyeOverlay();
   S.shownKey = null; S.noise = false;
+  S.lastDetectAt = Date.now();
   refresh();
   startTicker();
   persist();
+  showCards();
   if (S.cam) await startCamera();
 }
 
 async function startCamera() {
   detector ||= new FocusDetector(video);
   detector.reset();
+  detector.setMinGap(detectGap()); detector.setLowPower(lowPower());
   if (S.kind === 'work') detector.setProfile('work', { awaySec: S.awaySec, single: S.single });
   else detector.setProfile(S.type);
   if (S.meeting) return;                                   // resumed in the middle of a meeting: camera stays free
@@ -575,7 +661,7 @@ async function resumeSession(live, finish) {
   if (S.eyeEnd) S.eyeEnd += closedFor;
   S.lastTick = now;
   $('#resumeCard').classList.add('hidden');
-  if (finish || S.finishing) { S.finishing = false; endSession(); return; }
+  if (finish || S.finishing) { S.finishing = false; S.endedAt = S.endedAt || live.savedAt; endSession(); return; }
   await bootSession(true);
 }
 
@@ -585,6 +671,7 @@ function setStatus(state, text) {
   el.className = 'status ' + state;
   el.querySelector('span').textContent = text || STATUS_TEXT[state] || state;
   S.shownKey = state;
+  if (state !== 'calibrating') announce(el.querySelector('span').textContent);
 }
 function showNudge(html) { const n = $('#nudge'); n.innerHTML = html; n.classList.remove('hidden'); }
 function hideNudge() { $('#nudge').classList.add('hidden'); }
@@ -613,6 +700,7 @@ addEventListener('keydown', (e) => {
   else if (e.ctrlKey || e.metaKey || e.altKey) return;
   else if (e.code === 'KeyW') toggleWidget();
   else if (e.code === 'KeyM') setMeeting();
+  else if (e.code === 'KeyL') setAway();
   else if (e.code === 'KeyI') logInterruption();
 });
 
@@ -623,7 +711,7 @@ function closeEvent() {
 // ----- breaks -----
 function startBreak(at = Date.now(), auto = false) {
   if (S.phase === 'break') return;
-  if (S.meeting) setMeeting(false);
+  if (S.meeting) setOffline(S.offKind, false);
   closeEvent();
   S.eyeEnd = 0; S.sinceSuggest = 0;
   const worked = (at - S.phaseStart) / 1000;
@@ -708,11 +796,39 @@ function tick() {
 
   if (S.paused) { freeze(dtMs); S.lastTick = now; refresh(); widget?.update(); return; }
 
+  // Away / lunch: logged as away time, phase clock frozen, nothing else runs (also covers a laptop sleeping at lunch)
+  if (S.meeting && S.offKind === 'lunch') {
+    const dt = dtMs / 1000;
+    S.total += dt; S.lunchSec += dt; S.state = 'lunch'; S.sinceEye = 0;
+    freeze(dtMs); S.lastTick = now;
+    softRefresh(now);
+    if (now - (S.savedAt || 0) >= 5000) persist();
+    return;
+  }
+
+  // The computer slept / the page was suspended for minutes: don't silently keep or lose that time, ask.
+  if (dtMs > GAP_PROMPT_MS && !S.meeting) {
+    registerGap(S.lastTick, now);
+    S.lastTick = now; S.lastDetectAt = now;
+    detector?.clearTimers();
+    refresh(); widget?.update(); persist();
+    return;
+  }
+
   // Detection can't have run during a gap: that time is 'unknown' (not focused) unless the camera is off.
   const det = !gap && S.phase === 'focus' && !S.eyeEnd && !S.meeting ? readDetector() : null;
+  // Camera frames not usable for 10+ minutes (e.g. tab frozen in the background): also ask about that stretch
+  if (det !== 'unknown') S.lastDetectAt = now;
+  else if (now - S.lastDetectAt > IDLE_UNKNOWN_MS) {
+    const ms = now - S.lastDetectAt;
+    const done = Math.max(0, ms - dtMs) / 1000;
+    S.total = Math.max(0, S.total - done); S.unknown = Math.max(0, S.unknown - done);   // it had been counted as 'unknown'
+    registerGap(S.lastDetectAt, now);
+    S.lastDetectAt = now;
+  }
   const fallbackState = S.cam ? (gap ? 'unknown' : 'calibrating') : 'off';
   advance(now, () => {
-    if (S.meeting) return 'meeting';
+    if (S.meeting) return S.offKind === 'lunch' ? 'lunch' : 'meeting';
     const st = gap ? (S.cam ? 'unknown' : 'off') : (det ?? fallbackState);
     // just after you log an interruption, leaving the desk / looking away isn't held against you
     return S.kind === 'work' && now < S.graceUntil && DISTRACTED.has(st) ? 'interrupted' : st;
@@ -755,10 +871,57 @@ function tick() {
   if (S.eye && !S.meeting && S.type !== 'paper' && S.phase === 'focus' && !S.eyeEnd && S.sinceEye >= 20 * 60) startEyeBreak();
 
   S.lastTick = now;
-  refresh();
-  widget?.update();
+  softRefresh(now);
   if (now - (S.savedAt || 0) >= 5000) persist();
 }
+
+// DOM updates are cheap but not free: ~4 Hz when visible, 1 Hz when hidden (the clock only changes once a second).
+function softRefresh(now) {
+  if (now - (S.refreshedAt || 0) < (document.hidden ? 1000 : 250)) return;
+  S.refreshedAt = now;
+  refresh();
+  widget?.update();
+}
+
+// ----- gaps (sleep / long hidden stretches) -----
+// The missing time is removed from the session right away (default = discard). The card lets the user change that.
+function registerGap(from, to) {
+  const ms = to - from;
+  freeze(ms);                                              // the phase clock holds still: that time never happened
+  if (S.eyeEnd) S.eyeEnd += ms;
+  closeEvent(); hideNudge();
+  S.sinceEye = 0;
+  S.gapSec += ms / 1000;
+  S.gap = S.gap ? { from: S.gap.from, to, ms: S.gap.ms + ms } : { from, to, ms };
+  showGapCard();
+  notify('Welcome back', `You were away ${dur(ms / 1000)}. Open Focus Flower to say what to do with that time.`, 'gap');
+}
+function showGapCard() {
+  const g = S.gap, el = $('#gapCard'); if (!g) { el.classList.add('hidden'); return; }
+  el.innerHTML = `<b>You were away ${dur(g.ms / 1000)}</b>
+    <span>That time isn't counted unless you choose. What was it?</span>
+    <div class="row"><button type="button" class="ghost" data-gap="break">Count as break</button>
+    <button type="button" class="ghost on" data-gap="discard">Discard (remove from session)</button>
+    <button type="button" class="ghost" data-gap="focus">Keep as focused</button></div>`;
+  el.classList.remove('hidden');
+  announce(`You were away ${dur(g.ms / 1000)}. Choose count as break, discard, or keep as focused.`);
+}
+function resolveGap(choice) {
+  const g = S.gap; if (!g) return;
+  S.gap = null;
+  const sec = g.ms / 1000;
+  if (choice === 'break') { S.lunchSec += sec; S.total += sec; S.gapSec -= sec; }
+  else if (choice === 'focus') {
+    S.focused += sec; S.total += sec; S.gapSec -= sec;
+    S.phaseStart -= g.ms; if (S.phaseEnd) S.phaseEnd -= g.ms;      // the clock gets that time back
+    if (S.eyeEnd) S.eyeEnd -= g.ms;
+  }
+  S.gaps.push({ from: g.from, to: g.to, choice });
+  $('#gapCard').classList.add('hidden');
+  toast(choice === 'break' ? 'Counted as break' : choice === 'focus' ? 'Kept as focused time' : 'Removed from the session', 1800);
+  refresh(); widget?.update(); persist();
+}
+$('#gapCard').addEventListener('click', (e) => { const b = e.target.closest('[data-gap]'); if (b) resolveGap(b.dataset.gap); });
 
 // Walks time forward from S.lastTick to `now`, splitting at phase / eye-break boundaries,
 // so a long gap still ends a pomodoro exactly when it should have ended.
@@ -782,7 +945,7 @@ function advance(now, stateOf) {
 
 function onPhaseEnd(at) {
   if (S.phase === 'break') { endBreak(at, true); return; }
-  if (S.kind === 'work' && S.meeting) { S.phaseEnd = at + 60000; return; }   // don't end a block in the middle of a meeting
+  if (S.meeting) { S.phaseEnd = at + 60000; return; }   // don't end a block in the middle of a meeting
   if (S.round >= S.rounds) {
     if (S.sound) chime('done');
     notify('Session complete 🌸', 'Open Focus Flower to write down what you remember.', 'phase', true);
@@ -795,8 +958,8 @@ function account(dt, state) {
   if (dt <= 0) return;
   S.total += dt;
   if (S.phase !== 'focus') return;
-  if (state === 'meeting' || state === 'interrupted') {       // Work: counted separately, neither focus nor distraction
-    if (state === 'meeting') S.meetingSec += dt; else S.interruptedSec += dt;
+  if (state === 'meeting' || state === 'interrupted' || state === 'lunch') {       // counted separately, neither focus nor distraction
+    if (state === 'meeting') S.meetingSec += dt; else if (state === 'lunch') S.lunchSec += dt; else S.interruptedSec += dt;
     if (S.cur) { closeEvent(); hideNudge(); }
     S.state = state; S.sinceSuggest += state === 'meeting' ? 0 : dt;
     return;
@@ -832,7 +995,7 @@ function refresh() {
   const brk = S.phase === 'break';
   const work = S.kind === 'work';
   const p = $('#phase');
-  p.textContent = brk ? 'Break' : S.meeting ? 'Meeting' : (pomo ? 'Focus' : work && S.mode === 'open' ? 'Open' : 'Flow');
+  p.textContent = brk ? 'Break' : S.meeting ? offName() : (pomo ? 'Focus' : work && S.mode === 'open' ? 'Open' : 'Flow');
   p.classList.toggle('break', brk);
   $('#clock').textContent = clockText();
   $('#round').textContent = pomo ? `Round ${Math.min(S.round, S.rounds)} of ${S.rounds}`
@@ -846,15 +1009,19 @@ function refresh() {
     $('#taskTxt').textContent = t ? t.text : S.tasks.length ? 'All tasks done 🎉' : 'No tasks yet. Add one below.';
     $('#taskBtn .chk').textContent = t ? '○' : '✓';
     $('#taskBtn').disabled = !t;
-    $('#meetBtn').textContent = S.meeting ? '📞 End meeting' : '📞 Meeting';
-    $('#meetBtn').classList.toggle('on', !!S.meeting);
-    $('#meetBtn').disabled = brk;
+    $('#meetBtn').textContent = S.meeting && S.offKind === 'meeting' ? '📞 End meeting' : '📞 Meeting';
+    $('#meetBtn').classList.toggle('on', S.meeting && S.offKind === 'meeting');
+    $('#meetBtn').disabled = brk || (S.meeting && S.offKind === 'lunch');
     $('#intBtn').disabled = brk;
   } else {
     $('#scoreTxt').textContent = scoreNow() + '%';
     $('#growTxt').textContent = Math.round(clamp(S.focused / S.target) * 100) + '%';
   }
   $('#camMeeting').classList.toggle('hidden', !work);
+  const lunch = S.meeting && S.offKind === 'lunch';
+  $('#awayBtn').textContent = lunch ? '🍴 Back' : '🍴 Away';
+  $('#awayBtn').classList.toggle('on', lunch);
+  $('#awayBtn').disabled = brk || (S.meeting && S.offKind === 'meeting');
   $('#breakBtn').disabled = brk;
   $('#fatigueBar').style.width = Math.round((1 - S.fatigue) * 100) + '%';
   const bc = $('#breakClock'); if (bc) bc.textContent = fmt(Math.ceil((S.phaseEnd - S.lastTick) / 1000));
@@ -869,7 +1036,7 @@ function refresh() {
 const widgetActions = {
   togglePause,
   takeBreak: () => startBreak(),
-  completeTask, toggleMeeting: () => setMeeting(), interrupt: () => logInterruption(),
+  completeTask, toggleMeeting: () => setMeeting(), toggleAway: () => setAway(), interrupt: () => logInterruption(),
   finish: () => {
     const work = S.kind === 'work';
     endSession();
@@ -884,11 +1051,13 @@ function widgetModel() {
   const work = S.kind === 'work';
   const t = work ? currentTask() : null;
   return {
-    work: work ? { task: t ? t.text : S.tasks.length ? 'All tasks done 🎉' : 'No task set', canDone: !!t, done: tasksDone(), total: S.tasks.length, ints: S.interruptions.length, meeting: !!S.meeting } : null,
-    phaseLabel: brk ? 'Break' : S.meeting ? 'Meeting' : (S.mode === 'pomodoro' ? 'Focus' : work && S.mode === 'open' ? 'Open' : 'Flow'), isBreak: brk,
+    work: work ? { task: t ? t.text : S.tasks.length ? 'All tasks done 🎉' : 'No task set', canDone: !!t, done: tasksDone(), total: S.tasks.length, ints: S.interruptions.length, meeting: !!S.meeting && S.offKind === 'meeting' } : null,
+    away: !!S.meeting && S.offKind === 'lunch', offBusy: !!S.meeting, reduced: REDUCED,
+    goal: { done: todayFocused(), target: goalSec() },
+    phaseLabel: brk ? 'Break' : S.meeting ? offName() : (S.mode === 'pomodoro' ? 'Focus' : work && S.mode === 'open' ? 'Open' : 'Flow'), isBreak: brk,
     clock: clockText(), state: k, statusText: STATUS_TEXT[k] || k, paused: S.paused,
     score: scoreNow(), grown: Math.round(clamp(S.focused / S.target) * 100),
-    seed: S.seed, palette: S.palette, growth: growthNow(),
+    seed: S.seed, palette: S.palette, growth: seedGrowth(growthNow()),
     healthy: S.paused || brk || GOOD.has(S.state) || NEUTRAL.has(S.state),
   };
 }
@@ -899,7 +1068,7 @@ function initWidgetUi() {
   tip.classList.toggle('hidden', ok);
   tip.textContent = ok ? '' : 'The always-on-top widget needs Chrome or Edge 116+. The tab title and icon still show your timer.';
   tip.title = tip.textContent;
-  $('#popBtn').textContent = '🗗 Pop-out widget';
+  $('#popBtn').textContent = '🗗 Pop-out widget (W)';
 }
 async function toggleWidget() {
   if (widget) { closeWidget(); return; }
@@ -911,12 +1080,13 @@ async function toggleWidget() {
 }
 function closeWidget() { const w = widget; widget = null; w?.close(); syncWidgetUi(); }
 function syncWidgetUi() {
-  $('#popBtn').textContent = widget ? '🗗 Close widget' : '🗗 Pop-out widget';
+  $('#popBtn').textContent = widget ? '🗗 Close widget' : '🗗 Pop-out widget (W)';
   if (widget) $('#widgetTip').classList.add('hidden');
 }
 $('#popBtn').onclick = toggleWidget;
 // First time the user switches away: leave a hint (opening needs a click, so we can't auto-open).
 document.addEventListener('visibilitychange', () => {
+  detector?.setMinGap(detectGap()); detector?.setLowPower(lowPower());
   if (document.hidden) { persist(); if (S.active) S.hiddenOnce = true; return; }
   if (S.active && S.hiddenOnce && !S.tipShown && widgetSupported() && !widget) {
     S.tipShown = true;
@@ -933,9 +1103,9 @@ const small = document.createElement('canvas');
 small.width = 48; small.height = 30;
 const sctx = small.getContext('2d', { willReadFrequently: true });
 const RAMP = ' .:-=+*#%@';
-const STATE_COL = { meeting: '#b48cff', interrupted: '#ffbe5c', unknown: '#a39aa6', camBusy: '#a39aa6', break: '#a39aa6', focused: '#5fe0a0', calibrating: '#ffbe5c', lookingAway: '#ffbe5c', phone: '#ff6b6b', away: '#ff6b6b', sleepy: '#7aa8ff', paused: '#a39aa6', off: '#a39aa6' };
+const STATE_COL = { lunch: '#8ad6c4', meeting: '#b48cff', interrupted: '#ffbe5c', unknown: '#a39aa6', camBusy: '#a39aa6', break: '#a39aa6', focused: '#5fe0a0', calibrating: '#ffbe5c', lookingAway: '#ffbe5c', phone: '#ff6b6b', away: '#ff6b6b', sleepy: '#7aa8ff', paused: '#a39aa6', off: '#a39aa6' };
 function drawMirror() {
-  if (!S.cam || video.readyState < 2 || document.hidden || S.state === 'camBusy' || S.meeting) return;
+  if (!S.cam || video.readyState < 2 || document.hidden || S.state === 'camBusy' || S.meeting || lowPower() || widget) return;
   sctx.save(); sctx.scale(-1, 1);
   sctx.drawImage(video, -small.width, 0, small.width, small.height);
   sctx.restore();
@@ -960,6 +1130,9 @@ function drawMirror() {
 
 function endSession() {
   if (!S.active) return;
+  S.endedAt = S.endedAt || Date.now();
+  if (S.gap) S.gap = null;                                 // an unanswered gap stays discarded
+  if (S.meeting) { S.meeting = false; S.offKind = null; }
   closeEvent();
   S.active = false; S.finishing = true;
   stopTicker();
@@ -968,7 +1141,7 @@ function endSession() {
   closeWidget();
   closeOverlay(); hideNudge();
   $('#camNotice').classList.add('hidden');
-  if (S.kind === 'work') { S.meeting = false; persist(); showWrapup(); return; }
+  if (S.kind === 'work') { persist(); showWrapup(); return; }
   persist();                                   // keep until the flower is planted (reload-safe)
   screen = 'recall';
   $$('.screen').forEach((el) => el.classList.toggle('hidden', el.id !== 'recall'));
@@ -1026,8 +1199,9 @@ $('#wrapSave').onclick = () => {
   S.tasks.forEach((t, i) => { t.done = checked.has(i); if (t.done && !t.doneAt) t.doneAt = now; if (!t.done) delete t.doneAt; });
   const points = wrapPoints();
   const session = {
-    id: S.id, kind: 'work', topic: S.topic, goal: '', date: S.startedAt || now, end: now, type: 'work', mode: S.mode,
-    focused: Math.round(S.focused), total: Math.round(S.total), meeting: Math.round(S.meetingSec), score: scoreNow(),
+    id: S.id, kind: 'work', topic: S.topic, goal: '', date: S.startedAt || now, end: Math.max(S.endedAt || now, S.startedAt || 0), type: 'work', mode: S.mode,
+    focused: Math.round(S.focused), total: Math.round(S.total), meeting: Math.round(S.meetingSec), away: Math.round(S.lunchSec || 0), score: scoreNow(),
+    gaps: S.gaps || [],
     distractions: Object.fromEntries(Object.entries(S.dist).map(([k, v]) => [k, Math.round(v)])),
     events: S.events.length, fatiguePeak: +S.fatiguePeak.toFixed(2),
     tasks: S.tasks.map((t) => ({ text: t.text, done: t.done, doneAt: t.doneAt })),
@@ -1042,10 +1216,12 @@ $('#wrapSave').onclick = () => {
 };
 
 // ---------- WORK: TODAY ----------
+const fmtGoalH = (h) => `${+h.toFixed(2)}h`;
 function showToday() {
   setAccent(0);
-  Object.assign(scene, { dim: 0.18, flower: scene.homeFlower || scene.flower, growth: 1, health: 1, bloom: 1, wilt: 0, targetWilt: 0, cx: () => W * 0.85, baseY: () => H * 1.02, scale: 0.7 });
+  scene.dim = 0;                                           // Today is a data screen: no big flower behind it
   const all = workSessions();
+  const everything = loadSessions();
   const now = Date.now();
   const list = sessionsOn(all, now);
   const t = totals(list);
@@ -1054,25 +1230,49 @@ function showToday() {
     <div><b>${dur(t.focused)}</b><span>focused</span></div>
     <div><b>${dur(t.meeting)}</b><span>meetings</span></div>
     <div><b>${t.tasksDone}</b><span>tasks done</span></div>
-    <div><b>${t.interruptions}</b><span>interruptions</span></div>`;
+    <div><b>${t.interruptions}</b><span>interruptions</span></div>
+    <div><b>${streak(everything, now)}🔥</b><span>day streak</span></div>`;
   $('#timeline').innerHTML = list.length ? list.map((s) => `
     <div class="tl">
-      <span class="when">${hhmm(s.date)} – ${hhmm(endOf(s))}</span>
+      <span class="when">${hhmm(s.date)} – ${hhmm(endOf(s))}${s.clipped ? ' <span class="muted">(crosses midnight)</span>' : ''}</span>
       <span class="what">${esc(s.topic)}</span>
-      <span class="meta">focused ${dur(s.focused)} · meetings ${dur(s.meeting)} · ⚡ ${(s.interruptions || []).length} · ✓ ${(s.tasks || []).filter((k) => k.done).length}/${(s.tasks || []).length}</span>
+      <span class="meta">focused ${dur(s.focused)} · meetings ${dur(s.meeting)}${s.away ? ` · away ${dur(s.away)}` : ''} · ⚡ ${(s.interruptions || []).length} · ✓ ${(s.tasks || []).filter((k) => k.done).length}/${(s.tasks || []).length}</span>
       ${(s.tasks || []).length ? `<span class="tasks">${s.tasks.map((k) => `<span class="${k.done ? 'done' : ''}">${k.done ? '✓' : '○'} ${esc(k.text)}</span>`).join('<br>')}</span>` : ''}
       ${s.nextStep ? `<span class="meta">➜ next: ${esc(s.nextStep)}</span>` : ''}
     </div>`).join('') : '<p class="muted">No work sessions yet today. Start one from Home → Work.</p>';
+
+  // daily goals
+  const wGoal = settings.goals.work * 3600, sGoal = settings.goals.study * 3600;
+  const sToday = finishedToday('study');
+  const pct = clamp(t.focused / wGoal);
+  $('#goalRing').style.setProperty('--p', Math.round(pct * 100));
+  $('#goalRing').setAttribute('aria-label', `Work goal: ${dur(t.focused)} of ${fmtGoalH(settings.goals.work)}`);
+  $('#goalRingTxt').textContent = Math.round(pct * 100) + '%';
+  $('#goalWork').textContent = `${dur(t.focused)} / ${fmtGoalH(settings.goals.work)}`;
+  $('#goalStudy').textContent = `${dur(sToday)} / ${fmtGoalH(settings.goals.study)}`;
+  $('#goalStudyBar').style.width = Math.round(clamp(sToday / sGoal) * 100) + '%';
+  $('#goalStudyBarWrap').setAttribute('aria-label', `Study goal: ${dur(sToday)} of ${fmtGoalH(settings.goals.study)}`);
+  $('#goalWorkIn').value = settings.goals.work; $('#goalStudyIn').value = settings.goals.study;
+
+  // 7-day chart with y-axis and goal line
   const days = lastDays(all, 7, now);
-  const maxH = Math.max(3600, ...days.map((d) => d.focused + d.meeting));
-  $('#weekChart').innerHTML = days.map((d, i) => {
-    const fh = (d.focused / maxH) * 100, mh = (d.meeting / maxH) * 100;
+  const maxS = Math.min(24 * 3600, Math.max(3600, wGoal * 1.15, ...days.map((d) => d.focused + d.meeting)));
+  $('#weekAxis').innerHTML = [maxS, maxS / 2, 0].map((v) => `<span>${hoursLabel(v)}</span>`).join('');
+  const goalPct = clamp(wGoal / maxS) * 100;
+  $('#weekChart').innerHTML = `<i class="goalLine" style="bottom:${goalPct}%" title="Daily goal ${fmtGoalH(settings.goals.work)}"><em>goal ${hoursLabel(wGoal)}</em></i>` + days.map((d, i) => {
+    const fh = clamp(d.focused / maxS) * 100, mh = Math.min(100 - fh, clamp(d.meeting / maxS) * 100);
     const label = new Date(d.day).toLocaleDateString('en-GB', { weekday: 'short' });
     return `<div class="bar ${i === 6 ? 'today' : ''}" title="${dateLabel(d.day)}: ${dur(d.focused)} focused, ${dur(d.meeting)} meetings">
-      <b>${(d.focused / 3600).toFixed(1)}</b>
-      <div class="stack"><i class="f" style="height:${fh}%"></i><i class="m" style="height:${mh}%"></i></div><span>${label}</span></div>`;
+      <div class="stack"><b style="bottom:calc(${fh + mh}% + 3px)">${hoursLabel(d.focused)}</b><i class="f" style="height:${fh}%"></i><i class="m" style="height:${mh}%"></i></div><span>${label}</span></div>`;
   }).join('');
+  $('#weekChart').setAttribute('aria-label', 'Focused hours, last 7 days: ' + days.map((d) => `${new Date(d.day).toLocaleDateString('en-GB', { weekday: 'short' })} ${dur(d.focused)}`).join(', '));
   $('#standupText').value = standup(all, now);
+}
+for (const [id, key] of [['#goalWorkIn', 'work'], ['#goalStudyIn', 'study']]) {
+  $(id).addEventListener('change', (e) => {
+    const v = clamp(+e.target.value || 0, 0.5, 16);
+    settings.goals[key] = v; saveSettings(settings); goalBase.at = 0; showToday();
+  });
 }
 async function copyText(text) {
   window.__ff.lastCopied = text;
@@ -1085,6 +1285,7 @@ async function copyText(text) {
 }
 $('#copyMd').onclick = async () => toast((await copyText(dayMarkdown(workSessions()))) ? 'Copied today as Markdown' : 'Could not copy');
 $('#standupCopy').onclick = async () => toast((await copyText($('#standupText').value)) ? 'Standup copied' : 'Could not copy');
+$('#copyWeek').onclick = async () => toast((await copyText(weeklyReport(workSessions(), studySessions(), Date.now(), settings.goals.work * 3600))) ? 'Weekly report copied' : 'Could not copy');
 $('#standupRegen').onclick = () => { $('#standupText').value = standup(workSessions()); };
 $('#exportCsv').onclick = () => {
   const a = document.createElement('a');
@@ -1155,8 +1356,8 @@ function showReflect() {
 
 $('#saveBtn').onclick = () => {
   const session = {
-    id: S.id, topic: S.topic, goal: S.goal, date: Date.now(), type: S.type, mode: S.mode,
-    focused: Math.round(S.focused), total: Math.round(S.total), score: S.score,
+    id: S.id, topic: S.topic, goal: S.goal, date: Date.now(), start: S.startedAt, end: S.endedAt || Date.now(), type: S.type, mode: S.mode,
+    focused: Math.round(S.focused), total: Math.round(S.total), away: Math.round(S.lunchSec || 0), score: S.score, gaps: S.gaps || [],
     distractions: Object.fromEntries(Object.entries(S.dist).map(([k, v]) => [k, Math.round(v)])),
     events: S.events.length, fatiguePeak: +S.fatiguePeak.toFixed(2),
     points: S.points, goalMet: goalChips.get(), nextTime: $('#nextTime').value.trim(),
@@ -1204,24 +1405,17 @@ function rel(ms) {
   if (Math.abs(ms) < DAY / 2) return 'today';
   return d > 0 ? `in ${d} day${d === 1 ? '' : 's'}` : `${-d} day${d === -1 ? '' : 's'} overdue`;
 }
-function streak(sessions) {
-  const days = new Set(sessions.map((s) => new Date(s.date).toDateString()));
-  let n = 0; const d = new Date();
-  if (!days.has(d.toDateString())) d.setDate(d.getDate() - 1);
-  while (days.has(d.toDateString())) { n++; d.setDate(d.getDate() - 1); }
-  return n;
-}
 let gardenFlowers = [];
 function showGarden() {
   setAccent(0);
-  Object.assign(scene, { dim: 0 });
+  Object.assign(scene, { dim: 0 });                          // no big flower behind the garden
   const all = studySessions();
   const now = Date.now();
   const total = all.reduce((a, s) => a + s.focused, 0);
   $('#gstats').innerHTML = `
     <div><b>${all.length}</b><span>flowers</span></div>
     <div><b>${mins(total)}</b><span>focused</span></div>
-    <div><b>${streak(all)}🔥</b><span>day streak</span></div>`;
+    <div><b>${streak(loadSessions())}🔥</b><span>day streak</span></div>`;
   const due = all.filter((s) => dueAt(s) <= now);
   $('#dueList').innerHTML = due.length
     ? `🥀 <b>${due.length}</b> topic${due.length > 1 ? 's' : ''} due for revision: ${due.map((s) => esc(s.topic)).join(', ')}`
@@ -1244,7 +1438,7 @@ function showGarden() {
         <div class="acts">
           <button class="primary rev">Revise</button>
           <button class="ghost view">View</button>
-          <button class="del" title="Delete">✕</button>
+          <button class="del" title="Delete" aria-label="Delete flower: ${esc(s.topic)}">✕</button>
         </div>
       </div></div>`;
   }).join('');
@@ -1296,6 +1490,7 @@ function matches(point, recallWords) {
 }
 function showCompare(s, newPts) {
   screen = 'compare';
+  scene.dim = 0;
   $$('.screen').forEach((el) => el.classList.toggle('hidden', el.id !== 'compare'));
   const rw = words(newPts.join(' '));
   $('#compareList').innerHTML = s.points.map((p, i) =>
@@ -1340,20 +1535,30 @@ $('#importFile').onchange = async (e) => {
 };
 
 // ---------- main loop (drawing only; session logic runs in tick()) ----------
+// Budget: ~30 fps visible (15 in low power / reduced motion), ~5 fps while the pop-out widget is open
+// (you're not looking at this page), nothing when hidden, and nothing but the cached backdrop on data screens.
 let last = performance.now();
-let mirrorAt = 0, drawAt = 0;
+let mirrorAt = 0, drawAt = 0, bgClean = false;
+addEventListener('resize', () => { bgClean = false; });
 function frame(now) {
   requestAnimationFrame(frame);
   if (document.hidden) { last = now; return; }              // nothing to draw: save CPU/battery
   const inSession = screen === 'session' && S.active;
-  if (inSession && now - drawAt < 30) return;               // ~30 fps is plenty during a session
+  const animating = scene.dim > 0.01 || screen === 'garden';
+  if (!animating) {                                         // Today / compare / hidden flower: draw the backdrop once
+    if (!bgClean) { ctx.clearRect(0, 0, W, H); bgClean = true; }
+    last = now; return;
+  }
+  bgClean = false;
+  const gapMs = inSession && widget ? 200 : screen === 'garden' ? 50 : (lowPower() || REDUCED) ? 66 : 33;
+  if (now - drawAt < gapMs - 3) return;
   drawAt = now;
   const dt = Math.min(0.25, (now - last) / 1000);
   last = now;
   const t = now / 1000;
 
   if (inSession) {
-    if (now - mirrorAt > 125) { drawMirror(); mirrorAt = now; }   // ASCII mirror ~8 fps
+    if (now - mirrorAt > 160) { drawMirror(); mirrorAt = now; }   // ASCII mirror ~6 fps
     scene.growth += (growthNow() - scene.growth) * Math.min(1, dt * 2);
     const healthy = S.paused || S.phase === 'break' || GOOD.has(S.state) || NEUTRAL.has(S.state);
     scene.health += ((healthy ? 1 : 0.15) - scene.health) * Math.min(1, dt * 1.5);
@@ -1363,14 +1568,13 @@ function frame(now) {
   }
   scene.wilt += (scene.targetWilt - scene.wilt) * Math.min(1, dt * 1.2);
 
-  ctx.clearRect(0, 0, W, H);
-  ctx.drawImage(bgCache, 0, 0, W, H);                       // cached backdrop vignette
+  ctx.clearRect(0, 0, W, H);                                // backdrop is plain CSS now: no full-screen image blit per frame
 
-  if (scene.dim > 0) {
+  if (scene.dim > 0.01) {
     ctx.globalAlpha = scene.dim;
     scene.flower.draw(ctx, W, H, t, {
-      growth: scene.growth, health: scene.health, bloomWords: scene.bloom, wilt: scene.wilt,
-      scale: scene.scale, cx: scene.cx(), baseY: scene.baseY(),
+      growth: inSession ? seedGrowth(scene.growth) : scene.growth, health: scene.health, bloomWords: scene.bloom, wilt: scene.wilt,
+      scale: scene.scale, cx: scene.cx(), baseY: scene.baseY(), spin: !REDUCED, twinkle: !REDUCED,
     });
     ctx.globalAlpha = 1;
   }
@@ -1383,7 +1587,7 @@ function frame(now) {
       if (r.bottom < 0 || r.top > H) continue;
       const cc = c.getContext('2d');
       cc.clearRect(0, 0, c.width, c.height);
-      g.f.draw(cc, c.width, c.height, t + g.s.seed, { growth: Math.max(0.55, g.s.growth), health: 1, wilt: g.wilt, scale: 1.45, baseY: c.height * 1.02 });
+      g.f.draw(cc, c.width, c.height, t + g.s.seed, { growth: Math.max(0.55, g.s.growth), health: 1, wilt: g.wilt, scale: 1.45, baseY: c.height * 1.02, spin: !REDUCED, twinkle: !REDUCED });
     }
   }
 }

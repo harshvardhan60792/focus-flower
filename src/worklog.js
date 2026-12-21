@@ -7,21 +7,68 @@ export const dateLabel = (ts) => new Date(ts).toLocaleDateString('en-GB', { week
 export const isoDate = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 export function dur(sec) {
-  sec = Math.round(sec || 0);
+  sec = Math.max(0, Math.round(sec || 0));
   const m = Math.round(sec / 60);
   if (m < 60) return `${m}m`;
-  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+  const h = Math.floor(m / 60);
+  if (h >= 24) return `${Math.floor(h / 24)}d ${String(h % 24).padStart(2, '0')}h`;   // very long values: days + hours
+  return `${h}h ${String(m % 60).padStart(2, '0')}m`;
+}
+// Compact hours for chart labels / axes: 0, 1.5h, 12h, 24h+ (never absurdly wide)
+export function hoursLabel(sec) {
+  const h = (sec || 0) / 3600;
+  if (h >= 24) return '24h+';
+  return (h >= 10 ? Math.round(h) : Math.round(h * 10) / 10) + 'h';
 }
 
+// A session's real wall-clock span. Work sessions store `end`; older ones fall back to date + total.
+export const spanOf = (s) => {
+  if (!s.start && (s.kind || 'study') === 'study') return [s.date, s.date];   // study: `date` is when it was planted, no real span known
+  const st = s.start || s.date;
+  const en = s.end && s.end >= st ? s.end : st + (s.total || 0) * 1000;
+  return [st, Math.max(st, en)];
+};
+const SCALED = ['focused', 'meeting', 'total', 'away'];
+// Sessions that overlap the day containing `ts`. A session crossing midnight is clipped:
+// its times are scaled by the share of its wall-clock span that falls inside this day.
+// Tasks / notes / next step belong to the day the session ended; interruptions to the day they happened.
 export const sessionsOn = (sessions, ts) => {
-  const a = dayStart(ts);
-  return sessions.filter((s) => s.date >= a && s.date < a + DAY).sort((x, y) => x.date - y.date);
+  const a = dayStart(ts), b = a + DAY;
+  const out = [];
+  for (const s of sessions) {
+    const [st, en] = spanOf(s);
+    if (en <= st) { if (st >= a && st < b) out.push(s); continue; }
+    const ov = Math.min(en, b) - Math.max(st, a);
+    if (ov <= 0) continue;
+    if (st >= a && en <= b) { out.push(s); continue; }
+    const f = ov / (en - st);
+    const c = { ...s, clipped: true, date: Math.max(st, a), end: Math.min(en, b) };
+    for (const k of SCALED) if (s[k]) c[k] = Math.round(s[k] * f);
+    c.interruptions = (s.interruptions || []).filter((x) => x.at >= a && x.at < b);
+    if (!(en > a && en <= b)) { c.tasks = []; c.notes = ''; c.nextStep = ''; c.points = []; }
+    out.push(c);
+  }
+  return out.sort((x, y) => x.date - y.date);
 };
 
+// Consecutive days (ending today, or yesterday if nothing yet today) with at least one session of any kind.
+export function streak(sessions, now = Date.now()) {
+  const days = new Set();
+  for (const s of sessions) {
+    const [st, en] = spanOf(s);
+    for (let d = dayStart(st); d <= en && days.size < 20000; d += DAY) days.add(dayStart(d));
+    days.add(dayStart(st));
+  }
+  let n = 0, d = dayStart(now);
+  if (!days.has(d)) d = dayStart(d - 1);
+  while (days.has(d)) { n++; d = dayStart(d - 1); }
+  return n;
+}
+
 export function totals(list) {
-  const t = { sessions: list.length, focused: 0, meeting: 0, interruptions: 0, tasksDone: 0, tasksTotal: 0 };
+  const t = { sessions: list.length, focused: 0, meeting: 0, away: 0, interruptions: 0, tasksDone: 0, tasksTotal: 0 };
   for (const s of list) {
-    t.focused += s.focused || 0; t.meeting += s.meeting || 0;
+    t.focused += s.focused || 0; t.meeting += s.meeting || 0; t.away += s.away || 0;
     t.interruptions += (s.interruptions || []).length;
     t.tasksDone += (s.tasks || []).filter((x) => x.done).length;
     t.tasksTotal += (s.tasks || []).length;
@@ -41,7 +88,7 @@ export function lastDays(sessions, n = 7, now = Date.now()) {
   return out;
 }
 
-export const endOf = (s) => s.end || s.date + (s.total || 0) * 1000;
+export const endOf = (s) => spanOf(s)[1];
 
 // "Copy as Markdown" for one day.
 export function dayMarkdown(sessions, ts = Date.now()) {
@@ -49,7 +96,7 @@ export function dayMarkdown(sessions, ts = Date.now()) {
   const t = totals(list);
   const L = [`# Work log: ${dateLabel(ts)}`, ''];
   if (!list.length) return L.concat('_No work sessions logged._').join('\n');
-  L.push(`**Focused:** ${dur(t.focused)} · **Meetings:** ${dur(t.meeting)} · **Interruptions:** ${t.interruptions} · **Tasks done:** ${t.tasksDone}/${t.tasksTotal}`, '');
+  L.push(`**Focused:** ${dur(t.focused)} · **Meetings:** ${dur(t.meeting)} · **Away:** ${dur(t.away)} · **Interruptions:** ${t.interruptions} · **Tasks done:** ${t.tasksDone}/${t.tasksTotal}`, '');
   for (const s of list) {
     L.push(`## ${hhmm(s.date)}-${hhmm(endOf(s))} · ${s.topic}`);
     L.push(`- Focused ${dur(s.focused)}, meetings ${dur(s.meeting)}, ${(s.interruptions || []).length} interruption${(s.interruptions || []).length === 1 ? '' : 's'}`);
@@ -61,12 +108,18 @@ export function dayMarkdown(sessions, ts = Date.now()) {
   return L.join('\n').trimEnd() + '\n';
 }
 
-const csvCell = (v) => { v = String(v ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+// Cells that start with = + - @ (or tab / CR) would run as formulas in Excel / Sheets: prefix a single quote.
+const csvCell = (v) => {
+  const isNum = typeof v === 'number';
+  v = String(v ?? '');
+  if (!isNum && /^[=+\-@\t\r]/.test(v)) v = "'" + v;
+  return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+};
 export function toCSV(sessions) {
-  const head = ['date', 'start', 'end', 'intention', 'timer', 'focused_min', 'meeting_min', 'interruptions', 'tasks_done', 'tasks_total', 'focus_score', 'notes', 'next_step'];
+  const head = ['date', 'start', 'end_date', 'end', 'intention', 'timer', 'focused_min', 'meeting_min', 'away_min', 'interruptions', 'tasks_done', 'tasks_total', 'focus_score', 'notes', 'next_step'];
   const rows = [...sessions].sort((a, b) => a.date - b.date).map((s) => [
-    isoDate(s.date), hhmm(s.date), hhmm(endOf(s)), s.topic, s.mode,
-    Math.round((s.focused || 0) / 60), Math.round((s.meeting || 0) / 60), (s.interruptions || []).length,
+    isoDate(s.date), hhmm(s.date), isoDate(endOf(s)), hhmm(endOf(s)), s.topic, s.mode,
+    Math.round((s.focused || 0) / 60), Math.round((s.meeting || 0) / 60), Math.round((s.away || 0) / 60), (s.interruptions || []).length,
     (s.tasks || []).filter((x) => x.done).length, (s.tasks || []).length, s.score ?? '',
     (s.notes || '').replace(/\n+/g, ' / '), s.nextStep || '',
   ]);
@@ -97,4 +150,35 @@ export function standup(sessions, now = Date.now()) {
   const yLabel = prevDay == null ? 'Yesterday' : now - prevDay < 2 * DAY ? 'Yesterday' : `Last worked (${dateLabel(prevDay)})`;
   const bullets = (a, empty) => (a.length ? a.map((x) => `- ${x}`).join('\n') : `- ${empty}`);
   return `**${yLabel}**\n${bullets(doneLines, 'Nothing logged')}\n\n**Today**\n${bullets(planFinal, 'Plan not set')}\n\n**Blockers**\n- None\n`;
+}
+
+// Markdown summary of the last 7 days (work sessions + study revisions). `goalSec` = daily work goal.
+export function weeklyReport(work, study, now = Date.now(), goalSec = 4 * 3600) {
+  const days = lastDays(work, 7, now);
+  const L = [`# Weekly report: ${dateLabel(days[0].day)} to ${dateLabel(days[6].day)}`, ''];
+  const tf = days.reduce((a, d) => a + d.focused, 0), tm = days.reduce((a, d) => a + d.meeting, 0);
+  const hit = days.filter((d) => d.focused >= goalSec).length;
+  L.push(`**Focused:** ${dur(tf)} · **Meetings:** ${dur(tm)} · **Days at goal (${dur(goalSec)}):** ${hit}/7`, '', '## Focused hours per day');
+  for (const d of days) L.push(`- ${new Date(d.day).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}: ${dur(d.focused)} focused, ${dur(d.meeting)} meetings`);
+  const done = [], reasons = {};
+  let ints = 0;
+  for (const d of days) {
+    for (const s of sessionsOn(work, d.day)) {
+      for (const k of s.tasks || []) if (k.done) done.push(k.text);
+      for (const x of s.interruptions || []) { ints++; const r = x.reason || 'no reason'; reasons[r] = (reasons[r] || 0) + 1; }
+    }
+  }
+  L.push('', '## Tasks done');
+  if (done.length) for (const t of [...new Set(done)]) L.push(`- ${t}`); else L.push('- None logged');
+  L.push('', `## Interruptions (${ints})`);
+  if (ints) for (const [r, n] of Object.entries(reasons).sort((a, b) => b[1] - a[1])) L.push(`- ${r}: ${n}`); else L.push('- None');
+  const from = dayStart(days[0].day), to = dayStart(now) + DAY;
+  const revised = new Map();
+  for (const s of study) {
+    for (const r of s.reviews || []) if (r.at >= from && r.at < to) revised.set(s.topic, (revised.get(s.topic) || 0) + 1);
+    if (s.date >= from && s.date < to && !revised.has(s.topic)) revised.set(s.topic, 0);
+  }
+  L.push('', '## Study topics');
+  if (revised.size) for (const [t, n] of revised) L.push(`- ${t}${n ? ` (revised ${n}×)` : ' (studied)'}`); else L.push('- None');
+  return L.join('\n') + '\n';
 }

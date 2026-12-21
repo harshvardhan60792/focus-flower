@@ -7,13 +7,14 @@
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
-  <canvas id="bg"></canvas>
+  <canvas id="bg" aria-hidden="true"></canvas>
+  <div id="live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   <video id="cam" playsinline muted></video>
 
   <header class="top">
-    <button class="brand" data-go="home">✿ Focus Flower</button>
-    <nav>
-      <button class="link" data-go="home">New session</button>
+    <button class="brand" data-go="home" aria-label="Focus Flower, home"><span aria-hidden="true">✿</span> <span class="brandTxt">Focus Flower</span></button>
+    <nav aria-label="Main">
+      <button class="link" data-go="home"><span class="long">New session</span><span class="short" aria-hidden="true">New</span></button>
       <button class="link" data-go="today">Today</button>
       <button class="link" data-go="garden">Garden <span id="dueBadge" class="badge hidden"></span></button>
     </nav>
@@ -28,11 +29,12 @@
       <div id="resumeCard" class="panel resume hidden"></div>
     </div>
     <div class="setupCol">
-    <div class="modeSwitch" id="modeSwitch" role="tablist">
-      <button type="button" data-v="study" class="on">📚 Study</button>
-      <button type="button" data-v="work">💼 Work</button>
+    <div class="modeSwitch" id="modeSwitch" role="tablist" aria-label="Session type">
+      <button type="button" role="tab" id="tabStudy" aria-controls="setup" aria-selected="true" data-v="study" class="on">📚 Study</button>
+      <button type="button" role="tab" id="tabWork" aria-controls="setupWork" aria-selected="false" data-v="work">💼 Work</button>
     </div>
-    <form id="setup" class="panel">
+    <form id="setup" class="panel" role="tabpanel" aria-labelledby="tabStudy">
+      <button type="button" id="quickStudy" class="quick hidden"></button>
       <label>Topic
         <input id="topic" list="topics" required maxlength="60" placeholder="e.g. Computer Networks – Unit 2" />
         <datalist id="topics"></datalist>
@@ -43,7 +45,7 @@
 
       <div class="field">
         <span class="lbl">What are you doing?</span>
-        <div class="chips" data-name="type">
+        <div class="chips" data-name="type" role="group" aria-label="What are you doing?">
           <button type="button" data-v="screen" class="on" title="Reading or practising on screen">💻 Screen</button>
           <button type="button" data-v="paper" title="Writing or reading a book: looking down is fine">📝 Paper</button>
           <button type="button" data-v="lecture" title="Watching a lecture video">🎧 Lecture</button>
@@ -53,7 +55,7 @@
 
       <div class="field">
         <span class="lbl">Timer style</span>
-        <div class="chips" data-name="mode">
+        <div class="chips" data-name="mode" role="group" aria-label="Timer style">
           <button type="button" data-v="pomodoro" class="on">🍅 Pomodoro</button>
           <button type="button" data-v="flowtime">🌊 Flowtime</button>
         </div>
@@ -68,16 +70,23 @@
 
       <div class="toggles">
         <label class="tog"><input type="checkbox" id="useCam" checked /> <span>Webcam focus check</span></label>
-        <label class="tog"><input type="checkbox" id="usePhone" checked /> <span>Phone detection</span></label>
-        <label class="tog"><input type="checkbox" id="eyeBreak" checked /> <span>20-20-20 eye breaks</span></label>
-        <label class="tog"><input type="checkbox" id="nudgeSound" checked /> <span>Nudge sounds</span></label>
       </div>
-      <p class="hint">🔒 The camera is processed on this laptop only. No video is recorded or uploaded.</p>
+      <details class="more">
+        <summary>More options</summary>
+        <div class="toggles">
+          <label class="tog"><input type="checkbox" id="usePhone" checked /> <span>Phone detection</span></label>
+          <label class="tog"><input type="checkbox" id="eyeBreak" checked /> <span>20-20-20 eye breaks</span></label>
+          <label class="tog"><input type="checkbox" id="nudgeSound" checked /> <span>Nudge sounds</span></label>
+          <label class="tog"><input type="checkbox" id="lowPower" /> <span>Low power (2 Hz detection, no mirror, lighter flower)</span></label>
+        </div>
+      </details>
+      <p class="hint">🔒 Your video never leaves this device and is never recorded. The AI models (face + phone) are downloaded once from Google's servers on first use, then cached.</p>
 
       <button class="primary big" type="submit">Start focusing</button>
     </form>
 
-    <form id="setupWork" class="panel hidden">
+    <form id="setupWork" class="panel hidden" role="tabpanel" aria-labelledby="tabWork">
+      <button type="button" id="quickWork" class="quick hidden"></button>
       <div id="nextStepCard" class="reminder hidden"></div>
       <label>What are you working on?
         <input id="wIntent" required maxlength="80" list="wIntents" placeholder="e.g. Ship the billing export" />
@@ -94,7 +103,7 @@
       </div>
       <div class="field">
         <span class="lbl">Timer</span>
-        <div class="chips" data-name="wmode">
+        <div class="chips" data-name="wmode" role="group" aria-label="Timer">
           <button type="button" data-v="open" class="on" title="Counts up, never forces a break">⏱ Open</button>
           <button type="button" data-v="flowtime">🌊 Flowtime</button>
           <button type="button" data-v="pomodoro">🍅 Pomodoro</button>
@@ -106,15 +115,21 @@
         <label>Break <input id="wBreakMin" type="number" min="1" max="30" value="10" /> min</label>
         <label>Rounds <input id="wRounds" type="number" min="1" max="12" value="4" /></label>
       </div>
-      <div class="toggles two">
+      <div class="toggles">
         <label class="tog"><input type="checkbox" id="wUseCam" checked /> <span>Webcam presence check</span></label>
-        <label class="tog"><input type="checkbox" id="wUsePhone" /> <span>Phone detection</span></label>
-        <label class="tog"><input type="checkbox" id="wSingle" /> <span>Single screen: flag looking away</span></label>
-        <label class="tog"><input type="checkbox" id="wEye" /> <span>20-20-20 eye breaks</span></label>
-        <label class="tog"><input type="checkbox" id="wSound" /> <span>Nudge sounds</span></label>
       </div>
-      <div class="row"><label>Count as away after <input id="wAway" type="number" min="10" max="600" value="30" /> seconds without a face</label></div>
-      <p class="hint">Keys while working: <b>M</b> meeting · <b>I</b> interruption · <b>W</b> pop-out widget. 🔒 Camera is processed on this computer only.</p>
+      <details class="more">
+        <summary>More options</summary>
+        <div class="toggles">
+          <label class="tog"><input type="checkbox" id="wUsePhone" /> <span>Phone detection</span></label>
+          <label class="tog"><input type="checkbox" id="wSingle" /> <span>Single screen: flag looking away</span></label>
+          <label class="tog"><input type="checkbox" id="wEye" /> <span>20-20-20 eye breaks</span></label>
+          <label class="tog"><input type="checkbox" id="wSound" /> <span>Nudge sounds</span></label>
+          <label class="tog"><input type="checkbox" id="wLow" /> <span>Low power (2 Hz detection, no mirror, lighter flower)</span></label>
+          <div class="row"><label>Count as away after <input id="wAway" type="number" min="10" max="600" value="30" /> seconds without a face</label></div>
+        </div>
+      </details>
+      <p class="hint">Keys while working: <b>M</b> meeting · <b>L</b> away / lunch · <b>I</b> interruption · <b>W</b> pop-out widget.<br>🔒 Your video never leaves this device. The AI models are downloaded once from Google's servers on first use, then cached.</p>
       <button class="primary big" type="submit">Start work session</button>
     </form>
     </div>
@@ -131,7 +146,7 @@
       <div id="round" class="muted small"></div>
       <p id="widgetTip" class="tipline small hidden"></p>
       <div id="workBlock" class="workBlock hidden">
-        <button id="taskBtn" class="taskBtn" title="Click to mark this task done"><span class="chk">○</span><span id="taskTxt">No tasks yet</span></button>
+        <button id="taskBtn" class="taskBtn" title="Click to mark this task done" aria-label="Mark current task done"><span class="chk">○</span><span id="taskTxt">No tasks yet</span></button>
         <input id="taskAdd" class="taskAdd" maxlength="100" placeholder="+ add a task, Enter" />
         <div id="intReason" class="chips reasons hidden"></div>
       </div>
@@ -142,17 +157,31 @@
       </div>
       <div class="controls">
         <button id="meetBtn" class="ghost workOnly hidden" title="Meeting mode (M)">📞 Meeting</button>
+        <button id="awayBtn" class="ghost" title="Away / lunch: releases the camera, not counted as focus or distraction (L)">🍴 Away</button>
         <button id="intBtn" class="ghost workOnly hidden" title="Log an interruption (I)">⚡ Interruption</button>
         <button id="pauseBtn" class="ghost">Pause</button>
         <button id="breakBtn" class="ghost">Take break</button>
-        <button id="noiseBtn" class="ghost" title="Pink noise">🔈 Noise</button>
-        <button id="popBtn" class="ghost" title="Always-on-top mini widget (W)">🗗 Pop-out widget</button>
+        <button id="noiseBtn" class="ghost" title="Pink noise" aria-label="Pink noise">🔈 Noise</button>
+        <button id="popBtn" class="ghost" title="Always-on-top mini widget (W)">🗗 Pop-out widget (W)</button>
         <button id="endBtn" class="primary">Finish &amp; recall</button>
       </div>
     </div>
 
     <div id="status" class="status focused"><i></i><span>Focused</span></div>
     <div id="nudge" class="nudge hidden"></div>
+    <div id="cards" class="cards">
+      <div id="gapCard" class="miniCard hidden"></div>
+      <div id="notifCard" class="miniCard hidden">
+        <b>Get a desktop alert?</b>
+        <span>Get a desktop alert when a break starts or you've been away. Only used while this tab is in the background.</span>
+        <div class="row"><button type="button" class="primary" id="notifAllow">Allow</button><button type="button" class="ghost" id="notifNo">Not now</button></div>
+      </div>
+      <div id="firstTip" class="miniCard hidden">
+        <b>🗗 Tip: Pop-out widget (W)</b>
+        <span>Keeps the flower and timer on top of other apps, so you can work elsewhere and still see your session.</span>
+        <div class="row"><button type="button" class="primary" id="tipOpen">Open it</button><button type="button" class="ghost" id="tipClose">Got it</button></div>
+      </div>
+    </div>
     <div id="camNotice" class="camNotice hidden">
       <b>Camera busy / in a meeting?</b>
       <span>Another app seems to be using your camera. Focus time isn't counted until it's back.</span>
@@ -161,7 +190,7 @@
     </div>
 
     <div class="mirrorBox" id="mirrorBox">
-      <canvas id="mirror" width="240" height="180"></canvas>
+      <canvas id="mirror" width="240" height="180" aria-hidden="true"></canvas>
       <div class="mirrorBar">
         <span id="fatigueLbl">Energy</span>
         <div class="meter"><i id="fatigueBar"></i></div>
@@ -195,7 +224,7 @@
       <div id="summary" class="summary"></div>
       <div class="field">
         <span class="lbl">Did you reach your goal?</span>
-        <div class="chips" data-name="goalMet">
+        <div class="chips" data-name="goalMet" role="group" aria-label="Did you reach your goal?">
           <button type="button" data-v="yes">Yes</button>
           <button type="button" data-v="partly" class="on">Partly</button>
           <button type="button" data-v="no">No</button>
@@ -262,16 +291,37 @@
         <div class="row">
           <button class="ghost" id="copyMd">Copy as Markdown</button>
           <button class="ghost" id="exportCsv">Export CSV</button>
+          <button class="ghost" id="copyWeek">Copy weekly report (Markdown)</button>
         </div>
       </div>
-      <div class="panel">
-        <p class="eyebrow">Last 7 days · focused hours</p>
-        <div id="weekChart" class="weekChart"></div>
-        <p class="hint"><span class="dot f"></span> focused <span class="dot m"></span> meetings</p>
+      <div class="col">
+        <div class="panel goalPanel">
+          <p class="eyebrow">Daily focus goal</p>
+          <div class="goalRow">
+            <div class="ring" id="goalRing" role="img"><span id="goalRingTxt"></span></div>
+            <div class="goalInfo">
+              <span>Work today</span><b id="goalWork"></b>
+              <span class="gap">Study today</span><b id="goalStudy"></b>
+              <div class="pbar" role="img" id="goalStudyBarWrap"><i id="goalStudyBar"></i></div>
+            </div>
+          </div>
+          <div class="row">
+            <label>Work goal <input id="goalWorkIn" type="number" min="0.5" max="16" step="0.5" /> h</label>
+            <label>Study goal <input id="goalStudyIn" type="number" min="0.5" max="16" step="0.5" /> h</label>
+          </div>
+        </div>
+        <div class="panel">
+          <p class="eyebrow">Last 7 days · focused hours</p>
+          <div class="chartWrap">
+            <div id="weekAxis" class="axis" aria-hidden="true"></div>
+            <div id="weekChart" class="weekChart" role="img"></div>
+          </div>
+          <p class="hint"><span class="dot f"></span> focused <span class="dot m"></span> meetings <span class="goalKey"></span> daily goal</p>
+        </div>
       </div>
       <div class="panel standup">
         <p class="eyebrow">Daily standup</p>
-        <textarea id="standupText" rows="10"></textarea>
+        <textarea id="standupText" rows="10" aria-label="Standup text"></textarea>
         <div class="row"><button class="ghost" id="standupRegen">Regenerate</button><button class="primary" id="standupCopy">Copy standup</button></div>
       </div>
     </div>

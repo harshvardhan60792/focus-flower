@@ -26,6 +26,10 @@ html, body { margin: 0; height: 100%; background: #07060b; color: #f6efe9; overf
 .w .task button:hover { background: var(--good); color: #07110b; }
 .w .task button:disabled { opacity: .3; cursor: default; background: transparent; color: var(--good); }
 .w .task small { flex: none; color: var(--muted); font-size: 11px; }
+.w .goal { display: flex; align-items: center; gap: 8px; margin: 6px 14px 0; font-size: 11.5px; color: var(--muted); }
+.w .gbar { flex: 1; height: 5px; border-radius: 5px; background: rgba(255,255,255,.1); overflow: hidden; }
+.w .gbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent2), var(--accent)); }
+.w button:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
 .w .btns button.on { border-color: #b48cff; background: rgba(180,140,255,.2); }
 .w .btns { display: flex; gap: 6px; padding: 10px 12px 12px; margin-top: auto; }
 .w .btns button { flex: 1; padding: 8px 4px; font-size: 12.5px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.05); cursor: pointer; }
@@ -51,7 +55,7 @@ function copyStyles(from, to) {
 
 // model(): current view data. actions: { togglePause, takeBreak, finish }.
 export async function openWidget({ model, actions, onClose }) {
-  const pip = await window.documentPictureInPicture.requestWindow({ width: 260, height: 340 });
+  const pip = await window.documentPictureInPicture.requestWindow({ width: 260, height: 372 });
   const doc = pip.document;
   doc.title = 'Focus Flower';
   copyStyles(document, doc);
@@ -61,8 +65,9 @@ export async function openWidget({ model, actions, onClose }) {
     <div class="phase"></div><div class="clock">--:--</div>
     <div class="st"><i></i><span></span></div>
     <div class="score"></div>
-    <div class="task" hidden><button class="tk" title="Mark current task done">✓</button><span class="tt"></span><small class="tc"></small></div>
-    <div class="btns"><button class="pz">Pause</button><button class="br">Break</button><button class="mt" hidden title="Meeting (M)">📞</button><button class="it" hidden title="Log an interruption (I)">⚡</button><button class="fin">Finish</button></div>
+    <div class="goal" title="Today's focus goal"><div class="gbar"><i></i></div><span class="gt"></span></div>
+    <div class="task" hidden><button class="tk" title="Mark current task done" aria-label="Mark current task done">✓</button><span class="tt"></span><small class="tc"></small></div>
+    <div class="btns"><button class="pz">Pause</button><button class="br">Break</button><button class="mt" hidden title="Meeting (M)" aria-label="Meeting">📞</button><button class="lu" title="Away / lunch (L)" aria-label="Away or lunch">🍴</button><button class="it" hidden title="Log an interruption (I)" aria-label="Log an interruption">⚡</button><button class="fin">Finish</button></div>
   </div>`;
   const q = (s) => doc.querySelector(s);
   const canvas = q('canvas'), c2 = canvas.getContext('2d');
@@ -72,7 +77,8 @@ export async function openWidget({ model, actions, onClose }) {
   const fit = () => { cw = pip.innerWidth || 260; canvas.width = cw * dpr; canvas.height = ch * dpr; c2.setTransform(dpr, 0, 0, dpr, 0, 0); };
   fit(); pip.addEventListener('resize', fit);
 
-  let flower = null, flowerKey = '', growth = 0, health = 1, stopped = false, last = 0;
+  let flower = null, flowerKey = '', growth = 0, health = 1, stopped = false, last = 0, reduced = false;
+  const fmtDur = (sec) => { const m = Math.round(sec / 60); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
   const setFlower = (m) => {
     const key = m.seed + ':' + m.palette;
     if (key !== flowerKey) { flowerKey = key; flower = new Flower({ seed: m.seed, palette: m.palette, petals: 8, density: 0.45 }); growth = m.growth; }
@@ -99,6 +105,11 @@ export async function openWidget({ model, actions, onClose }) {
       q('.mt').disabled = m.isBreak; q('.it').disabled = m.isBreak;
     } else q('.score').textContent = `✿ ${m.score}% focus · ${m.grown}% grown`;
     q('.pz').textContent = m.paused ? 'Resume' : 'Pause';
+    reduced = !!m.reduced;
+    q('.lu').classList.toggle('on', m.away); q('.lu').disabled = m.isBreak || (m.offBusy && !m.away);
+    q('.lu').title = m.away ? 'Back from away (L)' : 'Away / lunch (L)';
+    q('.gt').textContent = `${fmtDur(m.goal.done)} / ${fmtDur(m.goal.target)}`;
+    q('.gbar i').style.width = Math.round(Math.min(1, m.goal.done / Math.max(1, m.goal.target)) * 100) + '%';
     q('.br').disabled = m.isBreak;
     update.m = m;
   }
@@ -107,7 +118,7 @@ export async function openWidget({ model, actions, onClose }) {
   function loop(now) {
     if (stopped) return;
     const dt = Math.min(0.25, (now - last) / 1000 || 0.05);
-    if (now - last >= 50) {
+    if (now - last >= (reduced ? 100 : 50)) {
       last = now;
       const m = update.m;
       if (m && flower) {
@@ -115,7 +126,7 @@ export async function openWidget({ model, actions, onClose }) {
         const target = m.healthy ? 1 : 0.15;
         health += (target - health) * Math.min(1, dt * 1.5);
         c2.fillStyle = '#0b0910'; c2.fillRect(0, 0, cw, ch);
-        flower.draw(c2, cw, ch, now / 1000, { growth, health, scale: 1.0, cx: cw / 2, baseY: ch * 0.97 });
+        flower.draw(c2, cw, ch, now / 1000, { growth, health, scale: 1.0, cx: cw / 2, baseY: ch * 0.97, spin: !reduced, twinkle: !reduced });
       }
     }
     pip.requestAnimationFrame(loop);
@@ -126,6 +137,7 @@ export async function openWidget({ model, actions, onClose }) {
   q('.tk').onclick = () => { actions.completeTask(); update(); };
   q('.mt').onclick = () => { actions.toggleMeeting(); update(); };
   q('.it').onclick = () => { actions.interrupt(); update(); };
+  q('.lu').onclick = () => { actions.toggleAway(); update(); };
   q('.fin').onclick = () => { actions.finish(); pip.close(); };
 
   pip.addEventListener('pagehide', () => { stopped = true; onClose?.(); });

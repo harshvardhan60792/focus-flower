@@ -56,3 +56,12 @@ Built to run in the background all day while you code, write, email and attend m
 - `src/main.js`: screens, timer, recall, garden
 - `src/store.js`: saving and spaced-repetition schedule
 - `src/audio.js`: pink noise and chimes
+
+## Round 3 additions
+- **Away / Lunch** (button or `L`, HUD + widget): releases the camera, logged as away time, the flower neither grows nor greys and the phase clock holds still.
+- **Sleep / long gaps:** if the computer sleeps (or no usable camera frames arrive for 10 min) you get "You were away 2h 03m: Count as break / Discard / Keep as focused". Default is discard.
+- Sessions crossing midnight are split across days by wall-clock overlap (Today, 7-day chart, standup, weekly report). The day streak counts study and work days.
+- **Daily focus goals** (Today → Daily focus goal, default 4 h work / 2 h study): ring on Today, line on the 7-day chart, "2h 10m / 4h" in the widget.
+- **Copy weekly report (Markdown)** on Today. CSV cells starting with `= + - @` are quoted with `'`.
+- **More options** hides advanced toggles; **Low power** = 2 Hz detection, no mirror, lighter flower. Detection and the phone check also stretch themselves on slow CPUs so they stay near 10% / 4% of one core.
+- Start again chip per mode, remembered mode/settings, notification explainer, first-run widget tip.
