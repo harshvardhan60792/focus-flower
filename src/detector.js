@@ -8,15 +8,11 @@
 //   yawns              -> mouth opening ratio
 //   phone in hand      -> COCO-SSD "cell phone" class
 // Smoothing: an event only counts after it lasts a few seconds.
-import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
-import * as tf from '@tensorflow/tfjs';
-import * as cocoSsd from '@tensorflow-models/coco-ssd';
+// The models run in a Web Worker (src/vision.worker.js) so the page stays smooth; if workers / createImageBitmap
+// are unavailable (or the worker fails) the same models run on the main thread (loaded lazily).
+import { L_EYE, R_EYE, LM_POS, FACE_MODEL, FRAME_W, FRAME_H } from './vision-shared.js';
 
-const FACE_MODEL =
-  'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
-
-const L_EYE = [33, 160, 158, 133, 153, 144];
-const R_EYE = [362, 385, 387, 263, 373, 380];
+const workerSupported = () => typeof Worker !== 'undefined' && typeof createImageBitmap === 'function';
 
 // How long (seconds) something must last before it counts, per study type.
 export const PROFILES = {
@@ -71,6 +67,9 @@ export class FocusDetector {
     this.phoneEnabled = true;
     this.onCamLost = null;
     this.minGap = 220;          // ms between detection runs
+    this.worker = null;         // vision worker (null = main-thread inference)
+    this.gen = 0;               // bumped by reset(); results of older frames are dropped
+    this.inflight = false;
     this.reset();
   }
 
@@ -88,6 +87,7 @@ export class FocusDetector {
     this.eyeWasClosed = false;
     this.eyeClosedAt = 0;
     this.last = performance.now();
+    this.gen++; this.lastSent = 0; this.resultAt = performance.now();
     this.lastVT = -1; this.vtAt = performance.now();
     this.state = 'calibrating';
     this.metrics = {};
@@ -101,6 +101,7 @@ export class FocusDetector {
     this.timers = { away: 0, look: 0, down: 0, phone: 0, closed: 0 };
     this.yawnGate.reset(); this.phoneHits = [];
     this.last = performance.now(); this.lastVT = -1; this.vtAt = performance.now();
+    this.gen++; this.resultAt = performance.now();
   }
 
   setMinGap(ms) { this.minGap = ms; }
@@ -144,25 +145,70 @@ export class FocusDetector {
   }
 
   async loadModels(onStatus = () => {}) {
-    if (!this.face) {
-      onStatus('Loading face model…');
-      const fileset = await FilesetResolver.forVisionTasks(new URL('wasm', document.baseURI).href);
-      const opts = (delegate) => ({
-        baseOptions: { modelAssetPath: FACE_MODEL, delegate },
-        runningMode: 'VIDEO', numFaces: 1,
-      });
-      try { this.face = await FaceLandmarker.createFromOptions(fileset, opts('GPU')); }
-      catch { this.face = await FaceLandmarker.createFromOptions(fileset, opts('CPU')); }
+    if (this.modelsReady) return;
+    onStatus('Loading face model…');
+    if (!this.worker && !this.forceMain && workerSupported()) {
+      try { await this.startWorker(); } catch (e) { console.warn('Vision worker unavailable, using main thread', e); this.stopWorker(); }
     }
+    if (!this.worker) await this.loadFaceMain();
     this.modelsReady = true;
+  }
+
+  startWorker() {
+    return new Promise((resolve, reject) => {
+      const w = new Worker(new URL('./vision.worker.js', import.meta.url), { type: 'module' });
+      let settled = false;
+      const fail = (err) => {
+        if (!settled) { settled = true; reject(err); }
+        else if (this.worker === w) { console.warn('Vision worker died, falling back to main thread', err); this.stopWorker(); this.forceMain = true; this.modelsReady = false; this.loadModels().catch(() => {}); }
+      };
+      w.onerror = (e) => fail(new Error(e.message || 'worker error'));
+      w.onmessageerror = () => fail(new Error('worker message error'));
+      w.onmessage = (ev) => {
+        const d = ev.data;
+        if (d.type === 'ready') { settled = true; this.worker = w; this.delegate = d.delegate; resolve(); }
+        else if (d.type === 'fatal') fail(new Error(d.message));
+        else this.onWorkerMsg(d);
+      };
+      w.postMessage({ type: 'init', wasmBase: new URL('wasm', document.baseURI).href, phone: false });
+    });
+  }
+
+  stopWorker() { try { this.worker?.terminate(); } catch { /* ignore */ } this.worker = null; this.inflight = false; this.phoneBusy = false; this.phoneReady = false; this.phoneLoading = false; }
+
+  onWorkerMsg(d) {
+    if (d.type === 'result') {
+      this.inflight = false;
+      if (this.inflightGen !== this.gen) return;           // frame was captured before a reset(): ignore it
+      this.onResult(d.lm, d.ms);
+    } else if (d.type === 'phone') {
+      this.phoneBusy = false;
+      if (d.skipped) return;
+      this.phoneMs = this.phoneMs ? this.phoneMs * 0.7 + d.ms * 0.3 : d.ms;
+      this.pushPhone(d.bbox ? [d.bbox[0] * this.video.videoWidth / d.w, d.bbox[1] * this.video.videoHeight / d.h, d.bbox[2] * this.video.videoWidth / d.w, d.bbox[3] * this.video.videoHeight / d.h] : null);
+    } else if (d.type === 'delegate') { this.delegate = d.delegate; this.runMs = 0; }
+    else if (d.type === 'phoneReady') { this.phoneReady = true; this.phoneLoading = false; }
+    else if (d.type === 'phoneFailed') { this.phoneFailed = true; this.phoneLoading = false; console.warn('Phone detection unavailable', d.message); }
+  }
+
+  async loadFaceMain() {
+    if (this.face) return;
+    const { FaceLandmarker, FilesetResolver } = await import('@mediapipe/tasks-vision');
+    const fileset = await FilesetResolver.forVisionTasks(new URL('wasm', document.baseURI).href);
+    const opts = (delegate) => ({ baseOptions: { modelAssetPath: FACE_MODEL, delegate }, runningMode: 'VIDEO', numFaces: 1 });
+    try { this.face = await FaceLandmarker.createFromOptions(fileset, opts('GPU')); }
+    catch { this.face = await FaceLandmarker.createFromOptions(fileset, opts('CPU')); }
   }
 
   // The phone model is big; it must never delay calibration, so it loads in the background.
   loadPhone() {
-    if (!this.phoneEnabled || this.phoneModel || this.phoneFailed || this.phoneLoading) return;
+    if (!this.phoneEnabled || this.phoneModel || this.phoneReady || this.phoneFailed || this.phoneLoading) return;
     this.phoneLoading = true;
+    if (this.worker) { this.worker.postMessage({ type: 'phone', on: true }); return; }
     (async () => {
       try {
+        const tf = await import('@tensorflow/tfjs');
+        const cocoSsd = await import('@tensorflow-models/coco-ssd');
         await tf.ready();
         this.phoneModel = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
       } catch (e) {
@@ -173,14 +219,17 @@ export class FocusDetector {
     })();
   }
 
+  get phoneAvail() { return !!(this.phoneModel || this.phoneReady); }
+
   // Stops the camera only. Models stay loaded so the next session starts fast.
   stop() {
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null; this.track = null;
-    this.camOn = false;
+    this.camOn = false; this.inflight = false;
   }
 
   // Call from the ticker (~5 Hz is enough). Returns { state, fatigue, metrics }.
+  // With the worker, this only requests a frame when one is due; the state machine runs when the result arrives.
   update() {
     const now = performance.now();
     if (this.camError || (this.camOn && this.track && (this.track.readyState === 'ended' || this.track.muted))) {
@@ -191,33 +240,96 @@ export class FocusDetector {
       return this.snapshot();
     }
     if (!this.ready) return this.snapshot();
+    if (this.worker && now - this.resultAt > 6000 && this.state !== 'unknown') this.state = 'unknown';   // worker silent
     // ~4.5 runs per second normally (less when hidden / low power). On a slow CPU (no GPU delegate) the gap
     // stretches so detection never uses more than ~10% of one core.
     const gap = Math.max(this.minGap, Math.min(1000, (this.runMs || 0) / (this.lowPower ? 0.06 : 0.10)));
-    if (now - this.last < gap) return this.snapshot();
-    const dt = Math.min(1, (now - this.last) / 1000);    // real elapsed time, robust at 5 Hz
-    this.last = now;
+    const since = this.worker ? now - this.lastSent : now - this.last;
+    if (since < gap) return this.snapshot();
+    if (this.worker && this.inflight) {
+      if (now - this.lastSent > 8000) { this.inflight = false; }   // lost frame: don't stall forever
+      else return this.snapshot();
+    }
 
     // Frozen frames (stream stalled): never count them as "focused".
     const vt = this.video.currentTime;
     if (vt !== this.lastVT) { this.lastVT = vt; this.vtAt = now; }
     if (this.video.readyState < 2 || now - this.vtAt > 2500) {
       this.state = 'unknown';
+      if (this.worker) this.last = now;
       return this.snapshot();
     }
+
+    if (this.worker) { this.sendFrame(now); return this.snapshot(); }
 
     const t0 = performance.now();
     const res = this.face.detectForVideo(this.video, now);
     const took = performance.now() - t0;
-    this.runMs = this.runMs ? this.runMs * 0.85 + took * 0.15 : took;
     const lm = res.faceLandmarks?.[0];
+    let packed = null;
+    if (lm) { packed = new Float32Array(Object.keys(LM_POS).length * 2); for (const id in LM_POS) { const i = LM_POS[id]; packed[2 * i] = lm[id].x; packed[2 * i + 1] = lm[id].y; } }
+    this.onResult(packed, took);
+    // Phone check on the main thread (fallback): budgeted below
+    if (this.phoneDue(now)) {
+      this.phoneBusy = true; this.phoneAt = now;
+      const p0 = performance.now();
+      this.phoneModel.detect(this.video, 6, 0.45).then((preds) => {
+        this.phoneMs = this.phoneMs ? this.phoneMs * 0.7 + (performance.now() - p0) * 0.3 : performance.now() - p0;
+        const p = preds.find((x) => x.class === 'cell phone');
+        this.pushPhone(p ? p.bbox : null);
+      }).catch(() => {}).finally(() => { this.phoneBusy = false; });
+    }
+    return this.snapshot();
+  }
+
+  // The phone model is heavy: every 3 s on a fast machine, stretched so it stays under ~4% of one core (2% low power).
+  phoneDue(now) {
+    if (!this.phoneEnabled || !this.phoneAvail || this.phoneBusy || !this.metrics.face) return false;
+    const phoneGap = Math.max(this.lowPower ? 6000 : 3000, Math.min(9000, (this.phoneMs || 0) / (this.lowPower ? 0.02 : 0.04)));
+    return now - (this.phoneAt || 0) > phoneGap;
+  }
+
+  pushPhone(bbox) {
+    this.phoneHits.push(bbox ? 1 : 0);
+    if (this.phoneHits.length > 3) this.phoneHits.shift();
+    this.metrics.phoneBox = bbox;
+  }
+
+  // Grab a small copy of the current video frame and hand it (transferred, not copied) to the worker.
+  sendFrame(now) {
+    const vw = this.video.videoWidth, vh = this.video.videoHeight;
+    if (!vw || !vh) return;
+    const rw = Math.min(FRAME_W, vw), rh = Math.round(rw * vh / vw);
+    const phone = this.phoneDue(now);
+    if (phone) { this.phoneBusy = true; this.phoneAt = now; }
+    this.inflight = true; this.lastSent = now; this.inflightGen = this.gen;
+    createImageBitmap(this.video, { resizeWidth: rw, resizeHeight: rh, resizeQuality: 'low' }).then((bitmap) => {
+      this.bitmapFails = 0;
+      if (!this.worker) { bitmap.close(); return; }
+      this.worker.postMessage({ type: 'frame', ts: now, bitmap, phone }, [bitmap]);
+    }).catch(() => {
+      this.inflight = false; if (phone) this.phoneBusy = false;
+      if (++this.bitmapFails >= 3) {                       // createImageBitmap(video) not working here: do it on the main thread
+        console.warn('createImageBitmap failed, using main-thread inference');
+        this.stopWorker(); this.forceMain = true; this.modelsReady = false; this.loadModels().catch(() => {});
+      }
+    });
+  }
+
+  // Runs the state machine on one set of landmarks (packed x,y pairs in LM order, or null = no face).
+  onResult(packed, took) {
+    const now = performance.now();
+    this.resultAt = now;
+    const dt = Math.min(1, (now - this.last) / 1000);    // real elapsed time, robust at 5 Hz
+    this.last = now;
+    this.runMs = this.runMs ? this.runMs * 0.85 + took * 0.15 : took;
     const w = this.video.videoWidth, h = this.video.videoHeight;
     const T = this.timers;
     const m = this.metrics;
-    m.face = !!lm;
+    m.face = !!packed;
 
-    if (lm) {
-      const P = (i) => ({ x: lm[i].x * w, y: lm[i].y * h });
+    if (packed) {
+      const P = (i) => { const k = LM_POS[i]; return { x: packed[2 * k] * w, y: packed[2 * k + 1] * h }; };
       const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
       const ear = (idx) => {
         const [p1, p2, p3, p4, p5, p6] = idx.map(P);
@@ -238,7 +350,7 @@ export class FocusDetector {
         }
         this.state = 'calibrating';
         Object.assign(m, { ear: e, yaw, pitch, mouth });
-        return this.snapshot();
+        return;
       }
 
       const dYaw = yaw - C.yaw, dPitch = pitch - C.pitch;
@@ -265,20 +377,6 @@ export class FocusDetector {
       T.look = T.down = T.closed = 0;
     }
 
-    // Phone check every 3 s (heavier model, can be turned off)
-    // The phone model is heavy: every 3 s on a fast machine, stretched so it stays under ~4% of one core (2% low power).
-    const phoneGap = Math.max(this.lowPower ? 6000 : 3000, Math.min(9000, (this.phoneMs || 0) / (this.lowPower ? 0.02 : 0.04)));
-    if (this.phoneEnabled && this.phoneModel && !this.phoneBusy && m.face && now - (this.phoneAt || 0) > phoneGap) {
-      this.phoneBusy = true; this.phoneAt = now;
-      const p0 = performance.now();
-      this.phoneModel.detect(this.video, 6, 0.45).then((preds) => {
-        this.phoneMs = this.phoneMs ? this.phoneMs * 0.7 + (performance.now() - p0) * 0.3 : performance.now() - p0;
-        const p = preds.find((x) => x.class === 'cell phone');
-        this.phoneHits.push(p ? 1 : 0);
-        if (this.phoneHits.length > 3) this.phoneHits.shift();
-        m.phoneBox = p ? p.bbox : null;
-      }).catch(() => {}).finally(() => { this.phoneBusy = false; });
-    }
     if (!this.phoneEnabled) this.phoneHits = [];
     const phoneSeen = this.phoneHits.reduce((a, b) => a + b, 0) >= 2;   // 2 of last 3 checks
     T.phone = phoneSeen ? T.phone + dt : 0;
@@ -311,8 +409,6 @@ export class FocusDetector {
     else if (T.look > P.look) this.state = 'lookingAway';
     else if (T.down > P.look + P.allowDown) this.state = 'lookingAway';
     else this.state = 'focused';
-
-    return this.snapshot();
   }
 
   snapshot() {

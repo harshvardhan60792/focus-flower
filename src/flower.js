@@ -58,6 +58,10 @@ export class Flower {
         add({ kind: 'leaf', side, u: Math.sqrt(r()), v: r() * 2 - 1, j: r(), at: side < 0 ? 0.32 : 0.5 });
       }
     }
+    // Two seed leaves (cotyledons): the cute round pair a seedling shows before its real leaves
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < n(430); i++) add({ kind: 'cot', side, u: Math.sqrt(r()), v: r() * 2 - 1, j: r() });
+    }
     // Petals in three layers (outer opens first)
     const layers = [
       { count: this.nPetals, len: 0.36, width: 0.55, open: [0.35, 0.75], phi: 1.35, tw: 0 },
@@ -95,7 +99,8 @@ export class Flower {
     const S = Math.min(W, H * 0.9) * 0.85 * scale;
     const droop = (1 - health) * 0.35 + wilt * 0.6;
     const sway = Math.sin(t * 0.6) * 0.02 + droop * 0.12;
-    const stemH = lerp(0.12, 0.62, ease(clamp(g / 0.35)));
+    const stemH = lerp(0.2, 0.62, ease(clamp(g / 0.4)));
+    const cotG = ease(clamp(g / 0.08)) * (1 - ease(clamp((g - 0.3) / 0.25)));   // seed leaves: pop up early, give way to real leaves
     const rot = spin ? t * 0.15 : 0.6;
     const tilt = 0.42 + droop * 0.5;          // camera looks slightly down on the flower
     const sat = clamp(health * (1 - wilt * 0.7));
@@ -143,11 +148,10 @@ export class Flower {
     for (const q of this.parts) {
       let x, y, z, col, size = 1.6, alpha = 0.55;
       if (q.kind === 'stem') {
-        if (q.u > clamp(g / 0.3) + 0.02) continue;
         size = 1.6 * sprout;
         const [sx, sy] = this.stemPt(q.u, sway);
         x = sx + Math.cos(q.a) * q.rad; z = Math.sin(q.a) * q.rad; y = sy * stemH;
-        col = stemC; alpha = 0.5;
+        col = stemC; alpha = 0.5 / Math.pow(sprout, 0.8);
       } else if (q.kind === 'leaf') {
         const lg = ease(clamp((g - 0.15) / 0.25));
         if (lg <= 0 || q.u > lg) continue;
@@ -162,13 +166,28 @@ export class Flower {
         y = sy * stemH + rise + py * wv;
         z = oz * q.u * len + pz * wv;
         col = stemC; alpha = Math.abs(q.v) > 0.85 ? 0.6 : 0.35; size = 1.6 * sprout;
+      } else if (q.kind === 'cot') {
+        if (cotG <= 0.01 || q.u > cotG + 0.05) continue;
+        const [sx, sy] = this.stemPt(0.96, sway);
+        const len = 0.2 * cotG;
+        const a = q.side < 0 ? 0.35 : 0.35 + Math.PI;
+        const ox = Math.cos(a), oz = Math.sin(a);
+        const px = -oz, py = 0.12, pz = ox;                              // across the blade: flat-ish, so the camera looking down sees its full width
+        const wv = Math.pow(Math.sin(Math.PI * Math.min(1, q.u * 1.02)), 0.6) * 0.55 * len * q.v;
+        const rise = 0.1 * len + q.u * len * (0.3 - droop * 0.9) - q.u * q.u * len * 0.35;
+        x = sx + ox * q.u * len + px * wv;
+        y = sy * stemH + rise + py * wv;
+        z = oz * q.u * len + pz * wv;
+        const cc = this.pal.stem; const lite = 0.35 * (1 - q.u);        // fresher, lighter green than the stem, brighter at the base
+        col = greyTo(lerp(cc[0], 200, lite), lerp(cc[1], 255, lite * 0.6), lerp(cc[2], 150, lite), COL);
+        alpha = (Math.abs(q.v) > 0.88 ? 0.7 : Math.abs(q.v) < 0.08 ? 0.65 : 0.4) * Math.min(1, cotG * 1.4); size = 1.7 * sprout;
       } else if (q.kind === 'petal') {
         const L = this.layers[q.li];
-        const budG = ease(clamp((g - 0.28) / 0.12));
-        if (budG <= 0 || q.j > 0.03 + 0.97 * Math.pow(budG, 2.2)) continue;      // a young bud is sparse, not a white blob
+        const budG = ease(clamp((g - 0.05) / 0.35));
+        if (q.j > 0.2 + 0.8 * budG) continue;                                    // a young bud is a small, softly filled teardrop
         const open = ease(clamp((g - L.open[0]) / (L.open[1] - L.open[0])));
         const phi = lerp(0.12 + q.li * 0.03, L.phi, open) + droop * 0.5;
-        const len = L.len * lerp(0.45, 1, open) * budG;
+        const len = L.len * lerp(0.45, 1, open) * lerp(0.3, 1, budG);
         const halfW = Math.pow(Math.sin(Math.PI * Math.min(1, q.u * 1.05)), 0.75) * L.width * len * 0.5 * lerp(0.55, 1, open);
         // petal direction in 3D
         const dx = Math.sin(phi) * Math.cos(q.az), dy = Math.cos(phi), dz = Math.sin(phi) * Math.sin(q.az);
@@ -179,9 +198,9 @@ export class Flower {
         y = head.y + dy * q.u * len + cup + curl;
         z = dz * q.u * len + szv * q.v * halfW - dz * cup;
         const c0 = this.pal.inner, c1 = this.pal.outer;
-        const k = clamp(q.u * 0.8 + (2 - q.li) * 0.15);
+        const k = clamp(q.u * 0.8 + (2 - q.li) * 0.15 + (1 - open) * 0.45);   // closed buds read pink, not white
         col = greyTo(lerp(c0[0], c1[0], k), lerp(c0[1], c1[1], k), lerp(c0[2], c1[2], k), COL);
-        alpha = (q.edge ? 0.75 : 0.32) * (0.3 + 0.7 * budG);
+        alpha = (q.edge ? 0.75 : 0.32) * (0.4 + 0.6 * budG) * lerp(0.55, 1, open);
         size = q.edge ? 1.8 : 1.5;
       } else {
         const cg = ease(clamp((g - 0.6) / 0.3));
@@ -201,10 +220,12 @@ export class Flower {
 
     // Soft glow at the head
     const [gx, gy] = proj(head.x, head.y + 0.03, 0);
-    const glowR = S * 0.3 * (0.3 + Math.max(g, 0.2));
+    const young = 1 - clamp(g / 0.4);
+    const pulse = twinkle ? 0.85 + 0.15 * Math.sin(t * 2.2) : 1;
+    const glowR = S * 0.3 * (0.3 + Math.max(g, 0.2)) * (1 + young * 0.1 * pulse);
     const grd = ctx.createRadialGradient(gx, gy, 0, gx, gy, glowR);
     const gc = grey(this.pal.outer);
-    grd.addColorStop(0, `rgba(${gc[0]},${gc[1]},${gc[2]},${0.18 * Math.max(g, 0.25) * sat})`);
+    grd.addColorStop(0, `rgba(${gc[0]},${gc[1]},${gc[2]},${(0.18 * Math.max(g, 0.25) + young * 0.2 * pulse) * sat})`);
     grd.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = grd;
     ctx.fillRect(gx - glowR, gy - glowR, glowR * 2, glowR * 2);

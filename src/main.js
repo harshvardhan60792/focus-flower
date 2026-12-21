@@ -44,8 +44,12 @@ settings.goals = { work: 4, study: 2, ...(settings.goals || {}) };       // dail
 const lowPower = () => !!settings.lowPower;
 
 // What the background shows
+const HOME_WORDS = {
+  study: ['recall', 'focus', 'space it out', 'test yourself', 'rest', 'breathe', 'grow'],
+  work: ['ship it', 'deep work', 'one thing', 'done', 'flow', 'less noise', 'next step'],
+};
 const scene = {
-  flower: new Flower({ seed: 7, palette: 0, words: ['recall', 'focus', 'space it out', 'test yourself', 'rest', 'breathe', 'grow'], petals: 7 }),
+  flower: new Flower({ seed: 7, palette: 0, words: HOME_WORDS.study, petals: 7 }),
   growth: 1, health: 1, bloom: 1, wilt: 0, targetWilt: 0, cx: () => W * 0.32, baseY: () => H * 0.95, scale: 1.0, dim: 0.55,
 };
 const FLOWER_SCREENS = new Set(['home', 'session', 'bloom', 'recall', 'reflect', 'wrapup']);   // others hide the big flower
@@ -109,7 +113,7 @@ function showHome() {
   setAccent(0);
   applyAppMode();
   Object.assign(scene, {
-    flower: scene.homeFlower || (scene.homeFlower = new Flower({ seed: 7, palette: 0, words: ['recall', 'focus', 'space it out', 'test yourself', 'rest', 'breathe', 'grow'], petals: 7 })),
+    flower: scene.homeFlower || (scene.homeFlower = new Flower({ seed: 7, palette: 0, words: HOME_WORDS.study, petals: 7 })),
     growth: 1, health: 1, bloom: 1, wilt: 0, targetWilt: 0, cx: () => (W > 860 ? W * 0.3 : W / 2), baseY: () => H * 1.02, scale: isMobile() ? 0.6 : 0.78, dim: isMobile() ? 0.4 : 0.75,
   });
   const topics = [...new Set(studySessions().map((s) => s.topic))];
@@ -183,6 +187,7 @@ function applyAppMode() {
     ? 'A background-friendly work timer. It only notices when you leave your desk, steps aside for meetings, logs interruptions, and turns what you finished into a flower.'
     : 'A study timer that notices when you drift, suggests breaks when you\'re tired, and turns the points you recall into petals.';
   document.body.dataset.mode = work ? 'work' : 'study';
+  if (scene.homeFlower) scene.homeFlower.words = HOME_WORDS[work ? 'work' : 'study'];
   if (work) showWorkSetup();
 }
 
@@ -295,8 +300,8 @@ const scoreNow = () => { const d = S.focused + distTotal(); return d < 1 ? 100 :
 // Shift phase timers forward (used while paused or during an eye break so they don't run down).
 function freeze(ms) { S.phaseStart += ms; if (S.phaseEnd) S.phaseEnd += ms; }
 
-// A living bud from the very first second: map growth 0..1 onto 0.32..1 for drawing.
-const seedGrowth = (g) => 0.32 + 0.68 * g;
+// A living bud from the very first second: map growth 0..1 onto 0.1..1 for drawing.
+const seedGrowth = (g) => 0.1 + 0.9 * g;
 function announce(msg) {                                   // screen-reader live region
   const el = $('#live'); if (!el) return;
   el.textContent = '';
@@ -1104,6 +1109,7 @@ small.width = 48; small.height = 30;
 const sctx = small.getContext('2d', { willReadFrequently: true });
 const RAMP = ' .:-=+*#%@';
 const STATE_COL = { lunch: '#8ad6c4', meeting: '#b48cff', interrupted: '#ffbe5c', unknown: '#a39aa6', camBusy: '#a39aa6', break: '#a39aa6', focused: '#5fe0a0', calibrating: '#ffbe5c', lookingAway: '#ffbe5c', phone: '#ff6b6b', away: '#ff6b6b', sleepy: '#7aa8ff', paused: '#a39aa6', off: '#a39aa6' };
+const glyphs = document.createElement('canvas'); let glyphKey = '';
 function drawMirror() {
   if (!S.cam || video.readyState < 2 || document.hidden || S.state === 'camBusy' || S.meeting || lowPower() || widget) return;
   sctx.save(); sctx.scale(-1, 1);
@@ -1112,9 +1118,15 @@ function drawMirror() {
   const d = sctx.getImageData(0, 0, small.width, small.height).data;
   mctx.fillStyle = '#050407'; mctx.fillRect(0, 0, mirror.width, mirror.height);
   const cw = mirror.width / small.width, ch = mirror.height / small.height;
-  mctx.font = `bold ${Math.round(ch * 1.05)}px ui-monospace, monospace`;
-  mctx.textBaseline = 'top';
-  mctx.fillStyle = STATE_COL[S.paused ? 'paused' : S.state] || '#fff';
+  const col = STATE_COL[S.paused ? 'paused' : S.state] || '#fff';
+  const gw = Math.ceil(cw), gh = Math.ceil(ch);
+  if (glyphKey !== col + gw + 'x' + gh) {                    // glyph atlas: drawImage per cell is far cheaper than fillText
+    glyphKey = col + gw + 'x' + gh;
+    glyphs.width = gw * RAMP.length; glyphs.height = gh;
+    const g = glyphs.getContext('2d');
+    g.font = `bold ${Math.round(ch * 1.05)}px ui-monospace, monospace`; g.textBaseline = 'top'; g.fillStyle = col;
+    for (let k = 0; k < RAMP.length; k++) if (RAMP[k] !== ' ') g.fillText(RAMP[k], k * gw, 0);
+  }
   let lo = 255, hi = 0;
   for (let i = 0; i < d.length; i += 4) { const v = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; lo = Math.min(lo, v); hi = Math.max(hi, v); }
   const span = Math.max(30, hi - lo);
@@ -1122,8 +1134,8 @@ function drawMirror() {
     for (let x = 0; x < small.width; x++) {
       const i = (y * small.width + x) * 4;
       const v = ((d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) - lo) / span;
-      const c = RAMP[Math.min(RAMP.length - 1, Math.floor(v * RAMP.length))];
-      if (c !== ' ') mctx.fillText(c, x * cw, y * ch);
+      const k = Math.min(RAMP.length - 1, Math.floor(v * RAMP.length));
+      if (RAMP[k] !== ' ') mctx.drawImage(glyphs, k * gw, 0, gw, gh, x * cw, y * ch, gw, gh);
     }
   }
 }
@@ -1550,7 +1562,7 @@ function frame(now) {
     last = now; return;
   }
   bgClean = false;
-  const gapMs = inSession && widget ? 200 : screen === 'garden' ? 50 : (lowPower() || REDUCED) ? 66 : 33;
+  const gapMs = inSession && widget ? 200 : screen === 'garden' ? 50 : (lowPower() || REDUCED) ? 66 : inSession ? (S.kind === 'work' ? 100 : 80) : 33;   // in a session the flower turns slowly: ~12 fps (10 in Work, which runs all day) still looks smooth
   if (now - drawAt < gapMs - 3) return;
   drawAt = now;
   const dt = Math.min(0.25, (now - last) / 1000);
@@ -1558,7 +1570,7 @@ function frame(now) {
   const t = now / 1000;
 
   if (inSession) {
-    if (now - mirrorAt > 160) { drawMirror(); mirrorAt = now; }   // ASCII mirror ~6 fps
+    if (now - mirrorAt > 250) { drawMirror(); mirrorAt = now; }   // ASCII mirror ~6 fps
     scene.growth += (growthNow() - scene.growth) * Math.min(1, dt * 2);
     const healthy = S.paused || S.phase === 'break' || GOOD.has(S.state) || NEUTRAL.has(S.state);
     scene.health += ((healthy ? 1 : 0.15) - scene.health) * Math.min(1, dt * 1.5);

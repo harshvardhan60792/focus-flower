@@ -51,7 +51,8 @@ Built to run in the background all day while you code, write, email and attend m
 ## Files
 - `src/worklog.js`: work-log maths, Markdown, CSV, standup text
 - `src/ticker.worker.js`, `src/widget.js`: background ticker and the pop-out widget
-- `src/detector.js`: webcam focus detection
+- `src/detector.js`: webcam focus detection state machine (main thread)
+- `src/vision.worker.js`, `src/vision-shared.js`: face landmarks + phone model in a Web Worker (falls back to the main thread if workers / `createImageBitmap` are missing)
 - `src/flower.js`: the particle flower
 - `src/main.js`: screens, timer, recall, garden
 - `src/store.js`: saving and spaced-repetition schedule
@@ -65,3 +66,9 @@ Built to run in the background all day while you code, write, email and attend m
 - **Copy weekly report (Markdown)** on Today. CSV cells starting with `= + - @` are quoted with `'`.
 - **More options** hides advanced toggles; **Low power** = 2 Hz detection, no mirror, lighter flower. Detection and the phone check also stretch themselves on slow CPUs so they stay near 10% / 4% of one core.
 - Start again chip per mode, remembered mode/settings, notification explainer, first-run widget tip.
+
+## Round 4 additions
+- Face + phone inference runs in a Web Worker on 320px frames; main-thread CPU roughly halved. The worker switches from the GPU to the CPU delegate if the GPU is slow.
+- Pop-out widget redesigned: scales from 200x260 to 360x480+, icon buttons with tooltips, daily-goal bar.
+- New seedling look (two seed leaves and a glowing bud) before the flower grows; work-mode home flower uses work words.
+- Session flower draws at ~12 fps (10 in Work) and the webcam ASCII mirror uses a glyph atlas, to save CPU.

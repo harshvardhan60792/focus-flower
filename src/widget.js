@@ -4,38 +4,63 @@ import { Flower } from './flower.js';
 
 export const widgetSupported = () => typeof window !== 'undefined' && 'documentPictureInPicture' in window;
 
+const ICONS = {
+  pause: '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" /></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" /></svg>',
+  brk: '<svg viewBox="0 0 24 24"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2.2a2.3 2.3 0 0 1 0 4.6H16M7 3.5v2M11 3.5v2" /></svg>',
+  meet: '<svg viewBox="0 0 24 24"><path d="M5 4h4l1.5 4.5-2.3 1.4a11 11 0 0 0 5.9 5.9l1.4-2.3L20 15v4a1.5 1.5 0 0 1-1.6 1.5A16 16 0 0 1 3.5 5.6 1.5 1.5 0 0 1 5 4z" /></svg>',
+  away: '<svg viewBox="0 0 24 24"><path d="M7 3v8M10.5 3v8M7 7h3.5M8.7 11v10M17 21V3c-2.4 1.2-3.5 3.6-3.5 7.5V13H17" /></svg>',
+  bolt: '<svg viewBox="0 0 24 24"><path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z" /></svg>',
+  done: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>',
+  stop: '<svg viewBox="0 0 24 24"><path d="M6 4v17M6 5h11l-2.5 4 2.5 4H6" /></svg>',
+};
+
+// Layout: a flex column. The flower canvas takes whatever height is left, so the widget scales from ~200x260 to ~360x480+.
 const WIDGET_CSS = `
-html, body { margin: 0; height: 100%; background: #07060b; color: #f6efe9; overflow: hidden; user-select: none; }
-.w { display: flex; flex-direction: column; height: 100%; }
-.w canvas { display: block; width: 100%; height: 150px; flex: none; }
-.w .phase { font-size: 11px; text-transform: uppercase; letter-spacing: 2.5px; color: var(--accent); text-align: center; margin-top: 2px; }
+html, body { margin: 0; height: 100%; background: #07060b; color: #f6efe9; overflow: hidden; user-select: none; font-family: Inter, system-ui, sans-serif; }
+.w { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; padding: 6px 10px 10px; gap: 4px; }
+.w [hidden] { display: none !important; }
+.w .stage { position: relative; flex: 1 1 0; min-height: 56px; }
+.w canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.w .phase { position: absolute; top: 2px; left: 0; right: 0; font-size: 10.5px; text-transform: uppercase; letter-spacing: 2.5px; color: var(--accent); text-align: center; pointer-events: none; }
 .w .phase.break { color: var(--good); }
-.w .clock { font-family: var(--mono); font-size: 46px; font-weight: 300; letter-spacing: -1px; text-align: center; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.w .st { display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 12.5px; margin: 4px 0 2px; color: var(--muted); }
-.w .st i { width: 8px; height: 8px; border-radius: 50%; background: var(--good); box-shadow: 0 0 10px var(--good); }
+.w .clock { flex: none; font-family: var(--mono); font-size: clamp(28px, min(17vw, 9.5vh), 54px); font-weight: 300; letter-spacing: -1px; text-align: center; line-height: 1; font-variant-numeric: tabular-nums; }
+.w .st { flex: none; display: flex; justify-content: center; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); min-width: 0; }
+.w .st span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.w .st i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--good); box-shadow: 0 0 10px var(--good); }
 .w .st.lookingAway i, .w .st.calibrating i { background: var(--warn); box-shadow: 0 0 10px var(--warn); }
 .w .st.phone i, .w .st.away i { background: var(--bad); box-shadow: 0 0 10px var(--bad); }
 .w .st.sleepy i { background: var(--sleep); box-shadow: 0 0 10px var(--sleep); }
 .w .st.meeting i { background: #b48cff; box-shadow: 0 0 10px #b48cff; }
 .w .st.interrupted i { background: var(--warn); box-shadow: none; opacity: .7; }
 .w .st.off i, .w .st.paused i, .w .st.unknown i, .w .st.camBusy i { background: var(--muted); box-shadow: none; }
-.w .score { text-align: center; font-size: 12px; color: var(--muted); }
-.w .task { display: flex; align-items: center; gap: 8px; margin: 6px 12px 0; padding: 5px 6px 5px 10px; border-radius: 12px; background: rgba(255,255,255,.05); border: 1px solid var(--line); font-size: 12.5px; }
+.w .score { flex: none; text-align: center; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.w .task { flex: none; display: flex; align-items: center; gap: 8px; padding: 3px 8px 3px 4px; border-radius: 999px; background: rgba(255,255,255,.05); border: 1px solid var(--line); font-size: 12px; min-width: 0; }
 .w .task span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.w .task button { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--good); background: transparent; color: var(--good); cursor: pointer; font-size: 14px; line-height: 1; }
-.w .task button:hover { background: var(--good); color: #07110b; }
-.w .task button:disabled { opacity: .3; cursor: default; background: transparent; color: var(--good); }
+.w .task button { flex: none; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid var(--good); background: transparent; color: var(--good); cursor: pointer; display: grid; place-items: center; }
+.w .task button svg { width: 14px; height: 14px; }
+.w .task button:hover:not(:disabled) { background: var(--good); color: #07110b; }
+.w .task button:disabled { opacity: .3; cursor: default; }
 .w .task small { flex: none; color: var(--muted); font-size: 11px; }
-.w .goal { display: flex; align-items: center; gap: 8px; margin: 6px 14px 0; font-size: 11.5px; color: var(--muted); }
-.w .gbar { flex: 1; height: 5px; border-radius: 5px; background: rgba(255,255,255,.1); overflow: hidden; }
-.w .gbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent2), var(--accent)); }
+.w .goal { flex: none; display: flex; align-items: center; gap: 8px; font-size: 10.5px; color: var(--muted); }
+.w .goal b { font-weight: 500; letter-spacing: .5px; text-transform: uppercase; font-size: 9.5px; }
+.w .gbar { flex: 1; height: 4px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden; }
+.w .gbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent2), var(--accent)); transition: width .6s; }
+.w .gt { white-space: nowrap; }
+.w .btns { flex: none; display: flex; gap: 5px; margin-top: 2px; }
+.w .btns button { flex: 1 1 0; min-width: 0; height: 32px; padding: 0; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.05); color: #f6efe9; cursor: pointer; display: grid; place-items: center; }
+.w .btns button svg, .w .task button svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.w .btns button svg { width: 16px; height: 16px; }
+.w .btns button:hover:not(:disabled) { background: rgba(255,255,255,.12); }
+.w .btns button:disabled { opacity: .35; cursor: default; }
+.w .btns button.on { border-color: #b48cff; background: rgba(180,140,255,.22); }
+.w .btns button.pz.on { border-color: var(--warn); background: rgba(255,200,90,.16); }
+.w .btns .fin { background: var(--accent); color: #1a0710; border-color: transparent; }
 .w button:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
-.w .btns button.on { border-color: #b48cff; background: rgba(180,140,255,.2); }
-.w .btns { display: flex; gap: 6px; padding: 10px 12px 12px; margin-top: auto; }
-.w .btns button { flex: 1; padding: 8px 4px; font-size: 12.5px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.05); cursor: pointer; }
-.w .btns button:hover { background: rgba(255,255,255,.1); }
-.w .btns button:disabled { opacity: .4; cursor: default; }
-.w .btns .fin { background: var(--accent); color: #1a0710; border-color: transparent; font-weight: 600; }
+/* compact: small windows drop the secondary lines */
+@media (max-height: 300px) { .w .score { display: none; } .w .phase { font-size: 9.5px; } .w .goal b { display: none; } }
+@media (max-width: 230px) { .w .btns { gap: 3px; } .w .btns button { height: 28px; } .w .btns button svg { width: 14px; height: 14px; } .w .st { font-size: 11px; } }
+@media (min-width: 330px) and (min-height: 420px) { .w { padding: 10px 16px 16px; gap: 7px; } .w .btns button { height: 38px; } .w .btns button svg { width: 18px; height: 18px; } .w .st { font-size: 13.5px; } .w .score { font-size: 12.5px; } .w .task { font-size: 13.5px; } .w .goal { font-size: 12px; } }
 `;
 
 // Copy the app's CSS (and its variables) into the PiP document.
@@ -55,27 +80,33 @@ function copyStyles(from, to) {
 
 // model(): current view data. actions: { togglePause, takeBreak, finish }.
 export async function openWidget({ model, actions, onClose }) {
-  const pip = await window.documentPictureInPicture.requestWindow({ width: 260, height: 372 });
+  const pip = await window.documentPictureInPicture.requestWindow({ width: 260, height: 340 });
   const doc = pip.document;
   doc.title = 'Focus Flower';
   copyStyles(document, doc);
 
+  const btn = (cls, icon, label, hidden = false) => `<button class="${cls}" title="${label}" aria-label="${label}"${hidden ? ' hidden' : ''}>${ICONS[icon]}</button>`;
   doc.body.innerHTML = `<div class="w">
-    <canvas></canvas>
-    <div class="phase"></div><div class="clock">--:--</div>
-    <div class="st"><i></i><span></span></div>
+    <div class="stage"><canvas></canvas><div class="phase"></div></div>
+    <div class="clock" role="timer">--:--</div>
+    <div class="st" role="status"><i></i><span></span></div>
     <div class="score"></div>
-    <div class="goal" title="Today's focus goal"><div class="gbar"><i></i></div><span class="gt"></span></div>
-    <div class="task" hidden><button class="tk" title="Mark current task done" aria-label="Mark current task done">✓</button><span class="tt"></span><small class="tc"></small></div>
-    <div class="btns"><button class="pz">Pause</button><button class="br">Break</button><button class="mt" hidden title="Meeting (M)" aria-label="Meeting">📞</button><button class="lu" title="Away / lunch (L)" aria-label="Away or lunch">🍴</button><button class="it" hidden title="Log an interruption (I)" aria-label="Log an interruption">⚡</button><button class="fin">Finish</button></div>
+    <div class="task" hidden><button class="tk" title="Mark current task done" aria-label="Mark current task done">${ICONS.done}</button><span class="tt"></span><small class="tc"></small></div>
+    <div class="goal" title="Today's focus goal"><b>Today</b><div class="gbar"><i></i></div><span class="gt"></span></div>
+    <div class="btns">${btn('pz', 'pause', 'Pause')}${btn('br', 'brk', 'Take a break')}${btn('mt', 'meet', 'Meeting (M)', true)}${btn('lu', 'away', 'Away / lunch (L)')}${btn('it', 'bolt', 'Log an interruption (I)', true)}${btn('fin', 'stop', 'Finish session')}</div>
   </div>`;
   const q = (s) => doc.querySelector(s);
   const canvas = q('canvas'), c2 = canvas.getContext('2d');
   const dpr = Math.min(2, pip.devicePixelRatio || 1);
   let cw = 260, ch = 150;
   let workMode = false;
-  const fit = () => { cw = pip.innerWidth || 260; canvas.width = cw * dpr; canvas.height = ch * dpr; c2.setTransform(dpr, 0, 0, dpr, 0, 0); };
+  const fit = () => {
+    const r = canvas.getBoundingClientRect();
+    cw = Math.max(40, Math.round(r.width)); ch = Math.max(40, Math.round(r.height));
+    canvas.width = cw * dpr; canvas.height = ch * dpr; c2.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
   fit(); pip.addEventListener('resize', fit);
+  if (typeof pip.ResizeObserver === 'function') new pip.ResizeObserver(fit).observe(canvas.parentElement);
 
   let flower = null, flowerKey = '', growth = 0, health = 1, stopped = false, last = 0, reduced = false;
   const fmtDur = (sec) => { const m = Math.round(sec / 60); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
@@ -94,7 +125,7 @@ export async function openWidget({ model, actions, onClose }) {
     q('.st').className = 'st ' + m.state;
     q('.st span').textContent = m.statusText;
     if (!!m.work !== workMode) {                       // Work layout: shorter flower, task row, Meeting / interruption buttons
-      workMode = !!m.work; ch = workMode ? 112 : 150; canvas.style.height = ch + 'px'; fit();
+      workMode = !!m.work; fit();
       q('.task').hidden = !workMode; q('.mt').hidden = !workMode; q('.it').hidden = !workMode; q('.br').hidden = workMode;
     }
     if (m.work) {
@@ -104,10 +135,11 @@ export async function openWidget({ model, actions, onClose }) {
       q('.mt').classList.toggle('on', m.work.meeting);
       q('.mt').disabled = m.isBreak; q('.it').disabled = m.isBreak;
     } else q('.score').textContent = `✿ ${m.score}% focus · ${m.grown}% grown`;
-    q('.pz').textContent = m.paused ? 'Resume' : 'Pause';
+    q('.pz').innerHTML = m.paused ? ICONS.play : ICONS.pause;
+    q('.pz').title = q('.pz').ariaLabel = m.paused ? 'Resume' : 'Pause'; q('.pz').classList.toggle('on', !!m.paused);
     reduced = !!m.reduced;
     q('.lu').classList.toggle('on', m.away); q('.lu').disabled = m.isBreak || (m.offBusy && !m.away);
-    q('.lu').title = m.away ? 'Back from away (L)' : 'Away / lunch (L)';
+    q('.lu').title = q('.lu').ariaLabel = m.away ? 'Back from away (L)' : 'Away / lunch (L)';
     q('.gt').textContent = `${fmtDur(m.goal.done)} / ${fmtDur(m.goal.target)}`;
     q('.gbar i').style.width = Math.round(Math.min(1, m.goal.done / Math.max(1, m.goal.target)) * 100) + '%';
     q('.br').disabled = m.isBreak;
@@ -125,8 +157,8 @@ export async function openWidget({ model, actions, onClose }) {
         growth += (m.growth - growth) * Math.min(1, dt * 2);
         const target = m.healthy ? 1 : 0.15;
         health += (target - health) * Math.min(1, dt * 1.5);
-        c2.fillStyle = '#0b0910'; c2.fillRect(0, 0, cw, ch);
-        flower.draw(c2, cw, ch, now / 1000, { growth, health, scale: 1.0, cx: cw / 2, baseY: ch * 0.97, spin: !reduced, twinkle: !reduced });
+        c2.clearRect(0, 0, cw, ch);
+        flower.draw(c2, cw, ch, now / 1000, { growth, health, scale: 1.15, cx: cw / 2, baseY: ch * 0.98, spin: !reduced, twinkle: !reduced });
       }
     }
     pip.requestAnimationFrame(loop);
