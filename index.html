@@ -40,61 +40,58 @@
     </div>
     <form id="setup" class="panel" role="tabpanel" aria-labelledby="tabStudy">
       <button type="button" id="quickStudy" class="quick hidden"></button>
-      <label>Topic
-        <input id="topic" list="topics" required maxlength="60" placeholder="e.g. Computer Networks – Unit 2" />
+      <label class="mainField">What are you studying?
+        <input id="topic" list="topics" required maxlength="60" autocomplete="off" placeholder="e.g. Computer Networks – Unit 2" />
         <datalist id="topics"></datalist>
       </label>
-      <label>Goal for this session
-        <input id="goal" maxlength="120" placeholder="e.g. Understand TCP handshake + solve 5 questions" />
-      </label>
-
-      <div class="field">
-        <span class="lbl">What are you doing?</span>
-        <div class="chips" data-name="type" role="group" aria-label="What are you doing?">
-          <button type="button" data-v="screen" class="on" title="Reading or practising on screen">💻 Screen</button>
-          <button type="button" data-v="paper" title="Writing or reading a book: looking down is fine">📝 Paper</button>
-          <button type="button" data-v="lecture" title="Watching a lecture video">🎧 Lecture</button>
-          <button type="button" data-v="coding" title="Coding / LeetCode: longer focus, keyboard glances fine">⌨️ Coding</button>
-        </div>
-      </div>
-
-      <div class="field">
-        <span class="lbl">Timer style</span>
-        <div class="chips" data-name="mode" role="group" aria-label="Timer style">
-          <button type="button" data-v="pomodoro" class="on">🍅 Pomodoro</button>
-          <button type="button" data-v="flowtime">🌊 Flowtime</button>
-        </div>
-        <p class="hint" id="modeHint"></p>
-      </div>
-
-      <div class="row" id="pomoOpts">
-        <label>Focus <input id="focusMin" type="number" min="5" max="90" value="25" /> min</label>
-        <label>Break <input id="breakMin" type="number" min="1" max="30" value="5" /> min</label>
-        <label>Rounds <input id="rounds" type="number" min="1" max="8" value="2" /></label>
-      </div>
-
-      <div class="toggles">
-        <label class="tog"><input type="checkbox" id="useCam" checked /> <span>Webcam focus check</span></label>
-      </div>
-      <details class="more">
-        <summary>More options</summary>
-        <div class="toggles">
-          <label class="tog"><input type="checkbox" id="usePhone" checked /> <span>Phone detection</span></label>
-          <label class="tog"><input type="checkbox" id="eyeBreak" checked /> <span>20-20-20 eye breaks</span></label>
-          <label class="tog"><input type="checkbox" id="nudgeSound" checked /> <span>Nudge sounds</span></label>
-          <label class="tog"><input type="checkbox" id="lowPower" /> <span>Low power (2 Hz detection, no mirror, lighter flower)</span></label>
+      <details class="more opts" id="optStudy">
+        <summary><span class="optTitle">Options</span><span class="optSum" id="optSumStudy"></span></summary>
+        <div class="optBody">
+          <label>Goal for this session <span class="muted">(optional)</span>
+            <input id="goal" maxlength="120" placeholder="e.g. Understand TCP handshake + solve 5 questions" />
+          </label>
+          <div class="field">
+            <span class="lbl">What are you doing?</span>
+            <div class="chips" data-name="type" role="group" aria-label="What are you doing?">
+              <button type="button" data-v="screen" class="on" title="Reading or practising on screen">💻 Screen</button>
+              <button type="button" data-v="paper" title="Writing or reading a book: looking down is fine">📝 Paper</button>
+              <button type="button" data-v="lecture" title="Watching a lecture video">🎧 Lecture</button>
+              <button type="button" data-v="coding" title="Coding / LeetCode: longer focus, keyboard glances fine">⌨️ Coding</button>
+            </div>
+          </div>
+          <div class="field">
+            <span class="lbl">Timer style</span>
+            <div class="chips" data-name="mode" role="group" aria-label="Timer style">
+              <button type="button" data-v="pomodoro" class="on">🍅 Pomodoro</button>
+              <button type="button" data-v="flowtime">🌊 Flowtime</button>
+            </div>
+            <p class="hint" id="modeHint"></p>
+          </div>
+          <div class="row" id="pomoOpts">
+            <label>Focus <input id="focusMin" type="number" min="5" max="90" value="25" /> min</label>
+            <label>Break <input id="breakMin" type="number" min="1" max="30" value="5" /> min</label>
+            <label>Rounds <input id="rounds" type="number" min="1" max="8" value="2" /></label>
+          </div>
+          <div class="toggles">
+            <label class="tog"><input type="checkbox" id="useCam" checked /> <span>Webcam focus check</span></label>
+            <label class="tog"><input type="checkbox" id="usePhone" checked /> <span>Phone detection</span></label>
+            <label class="tog"><input type="checkbox" id="eyeBreak" checked /> <span>20-20-20 eye breaks</span></label>
+            <label class="tog"><input type="checkbox" id="nudgeSound" checked /> <span>Nudge sounds</span></label>
+            <label class="tog"><input type="checkbox" id="showMirror" /> <span>Show camera mirror</span></label>
+            <label class="tog"><input type="checkbox" id="lowPower" /> <span>Low power (2 Hz detection, no mirror, lighter flower)</span></label>
+            <div class="row evRow"><label class="tog"><input type="checkbox" id="evRem" /> <span>Evening reminder if under 5 focused minutes</span></label><input type="time" id="evTime" value="20:00" aria-label="Reminder time" /></div>
+          </div>
         </div>
       </details>
-      <p class="hint">🔒 Your video never leaves this device and is never recorded. The AI models are stored with the app, so nothing is downloaded from other servers and nothing leaves your device. Once installed it also works offline.</p>
-
+      <p class="hint">🔒 Your video never leaves this device and is never recorded. Everything works offline once installed.</p>
       <button class="primary big" type="submit">Start focusing</button>
     </form>
 
     <form id="setupWork" class="panel hidden" role="tabpanel" aria-labelledby="tabWork">
       <button type="button" id="quickWork" class="quick hidden"></button>
       <div id="nextStepCard" class="reminder hidden"></div>
-      <label>What are you working on?
-        <input id="wIntent" required maxlength="80" list="wIntents" placeholder="e.g. Ship the billing export" />
+      <label class="mainField">What are you working on?
+        <input id="wIntent" required maxlength="80" list="wIntents" autocomplete="off" placeholder="e.g. Ship the billing export" />
         <datalist id="wIntents"></datalist>
       </label>
       <div class="field">
@@ -106,35 +103,37 @@
         </div>
         <div id="wSuggest" class="chips suggest"></div>
       </div>
-      <div class="field">
-        <span class="lbl">Timer</span>
-        <div class="chips" data-name="wmode" role="group" aria-label="Timer">
-          <button type="button" data-v="open" class="on" title="Counts up, never forces a break">⏱ Open</button>
-          <button type="button" data-v="flowtime">🌊 Flowtime</button>
-          <button type="button" data-v="pomodoro">🍅 Pomodoro</button>
-        </div>
-        <p class="hint" id="wModeHint"></p>
-      </div>
-      <div class="row" id="wPomoOpts">
-        <label>Focus <input id="wFocusMin" type="number" min="5" max="120" value="50" /> min</label>
-        <label>Break <input id="wBreakMin" type="number" min="1" max="30" value="10" /> min</label>
-        <label>Rounds <input id="wRounds" type="number" min="1" max="12" value="4" /></label>
-      </div>
-      <div class="toggles">
-        <label class="tog"><input type="checkbox" id="wUseCam" checked /> <span>Webcam presence check</span></label>
-      </div>
-      <details class="more">
-        <summary>More options</summary>
-        <div class="toggles">
-          <label class="tog"><input type="checkbox" id="wUsePhone" /> <span>Phone detection</span></label>
-          <label class="tog"><input type="checkbox" id="wSingle" /> <span>Single screen: flag looking away</span></label>
-          <label class="tog"><input type="checkbox" id="wEye" /> <span>20-20-20 eye breaks</span></label>
-          <label class="tog"><input type="checkbox" id="wSound" /> <span>Nudge sounds</span></label>
-          <label class="tog"><input type="checkbox" id="wLow" /> <span>Low power (2 Hz detection, no mirror, lighter flower)</span></label>
-          <div class="row"><label>Count as away after <input id="wAway" type="number" min="10" max="600" value="30" /> seconds without a face</label></div>
+      <details class="more opts" id="optWork">
+        <summary><span class="optTitle">Options</span><span class="optSum" id="optSumWork"></span></summary>
+        <div class="optBody">
+          <div class="field">
+            <span class="lbl">Timer</span>
+            <div class="chips" data-name="wmode" role="group" aria-label="Timer">
+              <button type="button" data-v="open" class="on" title="Counts up, never forces a break">⏱ Open</button>
+              <button type="button" data-v="flowtime">🌊 Flowtime</button>
+              <button type="button" data-v="pomodoro">🍅 Pomodoro</button>
+            </div>
+            <p class="hint" id="wModeHint"></p>
+          </div>
+          <div class="row" id="wPomoOpts">
+            <label>Focus <input id="wFocusMin" type="number" min="5" max="120" value="50" /> min</label>
+            <label>Break <input id="wBreakMin" type="number" min="1" max="30" value="10" /> min</label>
+            <label>Rounds <input id="wRounds" type="number" min="1" max="12" value="4" /></label>
+          </div>
+          <div class="toggles">
+            <label class="tog"><input type="checkbox" id="wUseCam" checked /> <span>Webcam presence check</span></label>
+            <label class="tog"><input type="checkbox" id="wUsePhone" /> <span>Phone detection</span></label>
+            <label class="tog"><input type="checkbox" id="wSingle" /> <span>Single screen: flag looking away</span></label>
+            <label class="tog"><input type="checkbox" id="wEye" /> <span>20-20-20 eye breaks</span></label>
+            <label class="tog"><input type="checkbox" id="wSound" /> <span>Nudge sounds</span></label>
+            <label class="tog"><input type="checkbox" id="wShowMirror" /> <span>Show camera mirror</span></label>
+            <label class="tog"><input type="checkbox" id="wLow" /> <span>Low power (2 Hz detection, no mirror, lighter flower)</span></label>
+            <div class="row evRow"><label class="tog"><input type="checkbox" id="wEvRem" /> <span>Evening reminder if under 5 focused minutes</span></label><input type="time" id="wEvTime" value="20:00" aria-label="Reminder time" /></div>
+            <div class="row"><label>Count as away after <input id="wAway" type="number" min="10" max="600" value="30" /> seconds without a face</label></div>
+          </div>
         </div>
       </details>
-      <p class="hint">Keys while working: <b>M</b> meeting · <b>L</b> away / lunch · <b>I</b> interruption · <b>W</b> pop-out widget.<br>🔒 Your video never leaves this device. The AI models are stored with the app, so nothing leaves your device and it works offline.</p>
+      <p class="hint">Press <b>?</b> for all keyboard shortcuts. 🔒 Your video never leaves this device.</p>
       <button class="primary big" type="submit">Start work session</button>
     </form>
     </div>
@@ -145,30 +144,36 @@
     <div class="sessionTop">
       <div class="topicLine"><span id="sTopic"></span><span id="sGoal" class="muted"></span></div>
     </div>
-    <div class="hud">
-      <div id="phase" class="phase">Focus</div>
-      <div id="clock" class="clock">25:00</div>
-      <div id="round" class="muted small"></div>
+    <div class="hud" id="hud">
+      <div class="hudMain">
+        <div class="hudTime">
+          <div id="phase" class="phase">Focus</div>
+          <div id="clock" class="clock">25:00</div>
+          <div id="round" class="muted small"></div>
+        </div>
+        <div class="stats">
+          <div><b id="focusedTxt">0m</b><span>focused</span></div>
+          <div><b id="scoreTxt">100%</b><span id="scoreLbl">focus score</span></div>
+          <div><b id="growTxt">0%</b><span id="growLbl">grown</span></div>
+        </div>
+        <div class="controls">
+          <div class="iconRow" role="group" aria-label="Session tools">
+            <button id="breakBtn" class="icoBtn" data-ico="brk" data-label="Take a break (B)"></button>
+            <button id="awayBtn" class="icoBtn" data-ico="away" data-label="Away / lunch: releases the camera, not counted (L)"></button>
+            <button id="meetBtn" class="icoBtn workOnly hidden" data-ico="meet" data-label="Meeting mode (M)"></button>
+            <button id="intBtn" class="icoBtn workOnly hidden" data-ico="bolt" data-label="Log an interruption (I)"></button>
+            <button id="noiseBtn" class="icoBtn" data-ico="noise" data-label="Pink noise"></button>
+            <button id="popBtn" class="icoBtn" data-ico="popout" data-label="Always-on-top mini widget (W)"></button>
+          </div>
+          <button id="pauseBtn" class="icoBtn pauseBtn" data-ico="pause" data-label="Pause (Space)"></button>
+          <button id="endBtn" class="primary">Finish &amp; recall</button>
+        </div>
+      </div>
       <p id="widgetTip" class="tipline small hidden"></p>
       <div id="workBlock" class="workBlock hidden">
-        <button id="taskBtn" class="taskBtn" title="Click to mark this task done" aria-label="Mark current task done"><span class="chk">○</span><span id="taskTxt">No tasks yet</span></button>
-        <input id="taskAdd" class="taskAdd" maxlength="100" placeholder="+ add a task, Enter" />
+        <button id="taskBtn" class="taskBtn" title="Click to mark this task done (D)" aria-label="Mark current task done"><span class="chk">○</span><span id="taskTxt">No tasks yet</span></button>
+        <input id="taskAdd" class="taskAdd" maxlength="100" placeholder="+ add a task, Enter" aria-label="Add a task" />
         <div id="intReason" class="chips reasons hidden"></div>
-      </div>
-      <div class="stats">
-        <div><b id="focusedTxt">0m</b><span>focused</span></div>
-        <div><b id="scoreTxt">100%</b><span id="scoreLbl">focus score</span></div>
-        <div><b id="growTxt">0%</b><span id="growLbl">grown</span></div>
-      </div>
-      <div class="controls">
-        <button id="meetBtn" class="ghost workOnly hidden" title="Meeting mode (M)">📞 Meeting</button>
-        <button id="awayBtn" class="ghost" title="Away / lunch: releases the camera, not counted as focus or distraction (L)">🍴 Away</button>
-        <button id="intBtn" class="ghost workOnly hidden" title="Log an interruption (I)">⚡ Interruption</button>
-        <button id="pauseBtn" class="ghost">Pause</button>
-        <button id="breakBtn" class="ghost">Take break</button>
-        <button id="noiseBtn" class="ghost" title="Pink noise" aria-label="Pink noise">🔈 Noise</button>
-        <button id="popBtn" class="ghost" title="Always-on-top mini widget (W)">🗗 Pop-out widget (W)</button>
-        <button id="endBtn" class="primary">Finish &amp; recall</button>
       </div>
     </div>
 
@@ -198,8 +203,8 @@
       <button class="ghost hidden" id="camMeeting">📞 It's a meeting: switch to meeting mode</button>
     </div>
 
-    <div class="mirrorBox" id="mirrorBox">
-      <canvas id="mirror" width="240" height="180" aria-hidden="true"></canvas>
+    <div class="mirrorBox hidden" id="mirrorBox">
+      <canvas id="mirror" width="192" height="144" aria-hidden="true"></canvas>
       <div class="mirrorBar">
         <span id="fatigueLbl">Energy</span>
         <div class="meter"><i id="fatigueBar"></i></div>
@@ -253,6 +258,7 @@
       <h2 id="bloomTitle"></h2>
       <p class="sub" id="bloomSub"></p>
       <div class="row center">
+        <button class="ghost" id="bloomSave">⬇ Save image</button>
         <button class="ghost" data-go="garden" id="bloomGarden">See garden</button>
         <button class="ghost hidden" data-go="today" id="bloomToday">See Today</button>
         <button class="primary" data-go="home">New session</button>
@@ -291,16 +297,17 @@
         <h2>Today</h2>
         <p class="sub" id="todayDate"></p>
       </div>
-      <div class="gstats" id="todayStats"></div>
+      <button class="ghost" id="eodBtn">🌙 Done for today</button>
     </div>
+    <div class="statStrip" id="todayStats"></div>
     <div class="todayGrid">
       <div class="panel">
         <p class="eyebrow">Timeline</p>
         <div id="timeline" class="timeline"></div>
-        <div class="row">
+        <div class="btnGrid">
           <button class="ghost" id="copyMd">Copy as Markdown</button>
           <button class="ghost" id="exportCsv">Export CSV</button>
-          <button class="ghost" id="copyWeek">Copy weekly report (Markdown)</button>
+          <button class="ghost" id="copyWeek">Copy weekly report</button>
         </div>
       </div>
       <div class="col">
@@ -329,9 +336,9 @@
         </div>
       </div>
       <div class="panel standup">
-        <p class="eyebrow">Daily standup</p>
-        <textarea id="standupText" rows="10" aria-label="Standup text"></textarea>
-        <div class="row"><button class="ghost" id="standupRegen">Regenerate</button><button class="primary" id="standupCopy">Copy standup</button></div>
+        <div class="standupHead"><p class="eyebrow">Daily standup</p><span class="muted small">Edit freely, then copy</span></div>
+        <textarea id="standupText" rows="9" aria-label="Standup text"></textarea>
+        <div class="row end"><button class="ghost" id="standupRegen">Regenerate</button><button class="primary" id="standupCopy">Copy standup</button></div>
       </div>
     </div>
   </section>
@@ -345,6 +352,7 @@
       </div>
       <div class="gstats" id="gstats"></div>
     </div>
+    <div id="nextRow" class="nextRow"></div>
     <div id="dueList"></div>
     <div id="beds" class="beds"></div>
     <div class="row center gardenFoot">
@@ -372,7 +380,76 @@
     </div>
   </section>
 
-  <div id="toast" class="toast hidden"></div>
+  <!-- first-run walkthrough -->
+  <div id="onboard" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="obTitle">
+    <div class="modalCard ob">
+      <button type="button" class="link obSkip" id="obSkip">Skip</button>
+      <div class="obStep" data-step="1">
+        <p class="eyebrow">1 of 3</p>
+        <h3 id="obTitle">What are you here for?</h3>
+        <div class="chips" id="obMode" role="group" aria-label="Session type">
+          <button type="button" data-v="study" class="on">📚 Study</button>
+          <button type="button" data-v="work">💼 Work</button>
+        </div>
+        <div class="field">
+          <span class="lbl" id="obSubLbl">What are you doing?</span>
+          <div class="chips" id="obSub" role="group" aria-labelledby="obSubLbl"></div>
+        </div>
+      </div>
+      <div class="obStep hidden" data-step="2">
+        <p class="eyebrow">2 of 3</p>
+        <h3>Your webcam keeps watch, privately</h3>
+        <ul class="obList">
+          <li><b>On this device only.</b> Video is never recorded, saved or uploaded.</li>
+          <li><b>The flower grows only while you're focused.</b> Look away or leave and it greys out and waits.</li>
+          <li><b>Pop-out widget (key W)</b> keeps the flower and timer on top while you work in other apps.</li>
+        </ul>
+      </div>
+      <div class="obStep hidden" data-step="3">
+        <p class="eyebrow">3 of 3</p>
+        <h3>Finish by writing what you remember</h3>
+        <canvas id="obFlower" width="260" height="180" aria-hidden="true"></canvas>
+        <p class="sub">At the end, write what you remember (Study) or what you got done (Work). Every point becomes a petal, and your flower blooms.</p>
+      </div>
+      <div class="obNav">
+        <button type="button" class="ghost" id="obBack">Back</button>
+        <span class="obDots" aria-hidden="true"><i class="on"></i><i></i><i></i></span>
+        <button type="button" class="primary" id="obNext">Next</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- keyboard shortcuts -->
+  <div id="keysSheet" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="keysTitle">
+    <div class="modalCard">
+      <h3 id="keysTitle">Keyboard shortcuts</h3>
+      <div class="keyGrid" id="keyGrid"></div>
+      <div class="row end"><button type="button" class="primary" id="keysClose">Close (Esc)</button></div>
+    </div>
+  </div>
+
+  <!-- end-of-day review -->
+  <div id="eod" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="eodTitle">
+    <div class="modalCard eodCard">
+      <p class="eyebrow">End of day</p>
+      <h3 id="eodTitle">Done for today</h3>
+      <div id="eodTotals" class="statStrip small"></div>
+      <div class="field">
+        <span class="lbl">Today's wins <span class="muted">· pick up to 3 highlights</span></span>
+        <ul id="eodItems" class="checklist"></ul>
+      </div>
+      <label>Tomorrow's first task
+        <input id="eodTomorrow" maxlength="100" placeholder="Prefills your next Work session" />
+      </label>
+      <div class="row end">
+        <button type="button" class="ghost" id="eodCopy">Copy standup</button>
+        <button type="button" class="ghost" id="eodClose">Close</button>
+        <button type="button" class="primary" id="eodSave">Save review</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

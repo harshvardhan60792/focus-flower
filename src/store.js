@@ -178,3 +178,8 @@ const LKEY = 'focusflower.live.v1';
 export const saveLive = (obj) => { try { localStorage.setItem(LKEY, JSON.stringify(obj)); } catch { /* storage full: the 5 s autosave must not nag */ } };
 export const loadLive = () => readJSON(LKEY, null);
 export const clearLive = () => localStorage.removeItem(LKEY);
+
+// End-of-day reviews, one per day: { 'YYYY-MM-DD': { highlights: [], tomorrow: '', savedAt } }
+const RKEY = 'focusflower.reviews.v1';
+export const loadReviews = () => readJSON(RKEY, {}, (v) => typeof v === 'object' && !isArr(v));
+export function saveReview(day, review) { const all = loadReviews(); all[day] = review; return writeRaw(RKEY, JSON.stringify(all)); }

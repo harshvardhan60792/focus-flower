@@ -7,7 +7,7 @@ import { setIdleChrome } from './chrome.js';
 import { showScreen } from './nav.js';
 import { persist, refresh } from './session.js';
 import { A, S, currentTask, growthNow, isWorkS, scene, scoreNow, view } from './state.js';
-import { showBloom } from './study.js';
+import { placeAside, showBloom } from './study.js';
 import { $, $$, esc, linesOf, mins, setAccent, toast } from './ui.js';
 export function completeTask() {
   const t = currentTask(); if (!isWorkS() || !t) return;
@@ -36,6 +36,7 @@ export function showWrapup() {
   setAccent(S.palette);
   Object.assign(scene, { flower: new Flower({ seed: S.seed, palette: S.palette, petals: 8, density: 0.8 }), growth: growthNow(), health: 1, bloom: 1, wilt: 0, targetWilt: 0, cx: () => (view.W > 860 ? view.W * 0.82 : view.W / 2), baseY: () => view.H * 1.0, scale: 0.8, dim: 0.5 });
   scene.targetGrowth = undefined;
+  placeAside(0.75);
   $('#wrapTitle').textContent = S.topic;
   $('#wrapTasks').innerHTML = S.tasks.length
     ? S.tasks.map((t, i) => `<li><label><input type="checkbox" data-i="${i}" ${t.done ? 'checked' : ''}/> <span>${esc(t.text)}</span></label></li>`).join('')

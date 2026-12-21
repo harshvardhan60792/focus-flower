@@ -7,11 +7,12 @@ import { stopSession } from './session.js';
 import { showHome } from './setup.js';
 import { A, FLOWER_SCREENS, S, scene } from './state.js';
 import { showToday } from './today.js';
-import { $$ } from './ui.js';
+import { $$, clearToast } from './ui.js';
 // ---------- screens ----------
 // Show one .screen section and remember which one (the draw loop and key handlers read A.screen).
 export function showScreen(name) {
   A.screen = name;
+  clearToast();                                            // a toast never follows you to another screen
   if (name !== 'recall') stopRecallTimer();
   $$('.screen').forEach((el) => el.classList.toggle('hidden', el.id !== name));
 }

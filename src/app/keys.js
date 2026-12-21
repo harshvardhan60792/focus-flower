@@ -1,0 +1,27 @@
+// Global keys (when not typing): N = new session with your last intent, ? = shortcut sheet. Session keys live in session.js.
+import { go } from './nav.js';
+import { focusMain } from './setup.js';
+import { A, S } from './state.js';
+import { $, anyModalOpen, closeModal, openModal } from './ui.js';
+
+const GROUPS = [
+  ['Anywhere', [['N', 'New session, last topic prefilled'], ['?', 'Show this help'], ['Esc', 'Close a dialog']]],
+  ['Home', [['Enter', 'Start (from the main field)']]],
+  ['In a session', [['Space', 'Pause / resume'], ['B', 'Take a break'], ['L', 'Away / lunch'], ['W', 'Pop-out widget'], ['C', 'Show / hide camera mirror']]],
+  ['Work sessions', [['M', 'Meeting mode'], ['I', 'Log an interruption'], ['D', 'Mark current task done']]],
+];
+$('#keyGrid').innerHTML = GROUPS.map(([h, rows]) => `<h4>${h}</h4><dl>${rows.map(([k, d]) => `<dt><kbd>${k}</kbd></dt><dd>${d}</dd>`).join('')}</dl>`).join('');
+const sheet = $('#keysSheet');
+export const openKeys = () => openModal(sheet, '#keysClose');
+$('#keysClose').onclick = () => closeModal(sheet);
+
+addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+  const t = e.target;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable || anyModalOpen()) return;
+  if (e.key === '?') { e.preventDefault(); openKeys(); }
+  else if (e.key === 'n' || e.key === 'N') {
+    if (S.active && A.screen === 'session') return;                  // never throws a running session away by accident
+    e.preventDefault(); go('home'); focusMain();
+  }
+});

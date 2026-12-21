@@ -1,7 +1,7 @@
 // Background canvas loop, the ASCII camera mirror and the big flower.
 import { video } from './session.js';
 import { A, GOOD, NEUTRAL, S, growthNow, lowPower, scene, seedGrowth, view } from './state.js';
-import { $, REDUCED } from './ui.js';
+import { $, REDUCED, clamp } from './ui.js';
 // ---------- background canvas ----------
 export const bg = $('#bg');
 export const ctx = bg.getContext('2d');
@@ -18,14 +18,16 @@ resize();
 // ASCII mirror: you, drawn in characters, coloured by focus state
 export const mirror = $('#mirror');
 export const mctx = mirror.getContext('2d');
+export const mirrorBox = $('#mirrorBox');
+let edgeCol = '';
 export const small = document.createElement('canvas');
-small.width = 48; small.height = 30;
+small.width = 48; small.height = 36;
 export const sctx = small.getContext('2d', { willReadFrequently: true });
 export const RAMP = ' .:-=+*#%@';
 export const STATE_COL = { lunch: '#8ad6c4', meeting: '#b48cff', interrupted: '#ffbe5c', unknown: '#a39aa6', camBusy: '#a39aa6', break: '#a39aa6', focused: '#5fe0a0', calibrating: '#ffbe5c', lookingAway: '#ffbe5c', phone: '#ff6b6b', away: '#ff6b6b', sleepy: '#7aa8ff', paused: '#a39aa6', off: '#a39aa6' };
 export const glyphs = document.createElement('canvas'); let glyphKey = '';
 export function drawMirror() {
-  if (!S.cam || video.readyState < 2 || document.hidden || S.state === 'camBusy' || S.meeting || lowPower() || A.widget) return;
+  if (mirrorBox.classList.contains('hidden') || !S.cam || video.readyState < 2 || document.hidden || S.state === 'camBusy' || S.meeting || lowPower() || A.widget) return;
   sctx.save(); sctx.scale(-1, 1);
   sctx.drawImage(video, -small.width, 0, small.width, small.height);
   sctx.restore();
@@ -33,6 +35,7 @@ export function drawMirror() {
   mctx.fillStyle = '#050407'; mctx.fillRect(0, 0, mirror.width, mirror.height);
   const cw = mirror.width / small.width, ch = mirror.height / small.height;
   const col = STATE_COL[S.paused ? 'paused' : S.state] || '#fff';
+  if (col !== edgeCol) { edgeCol = col; mirrorBox.style.setProperty('--edge', col); }      // the frame takes the status colour
   const gw = Math.ceil(cw), gh = Math.ceil(ch);
   if (glyphKey !== col + gw + 'x' + gh) {                    // glyph atlas: drawImage per cell is far cheaper than fillText
     glyphKey = col + gw + 'x' + gh;
@@ -95,7 +98,7 @@ function frame(now) {
     ctx.globalAlpha = scene.dim;
     scene.flower.draw(ctx, view.W, view.H, t, {
       growth: inSession ? seedGrowth(scene.growth) : scene.growth, health: scene.health, bloomWords: scene.bloom, wilt: scene.wilt,
-      scale: scene.scale, cx: scene.cx(), baseY: scene.baseY(), spin: !REDUCED, twinkle: !REDUCED,
+      scale: inSession ? scene.scale * (1 + 0.3 * (1 - clamp(seedGrowth(scene.growth) / 0.5))) : scene.scale, cx: scene.cx(), baseY: scene.baseY(), spin: !REDUCED, twinkle: !REDUCED,
     });
     ctx.globalAlpha = 1;
   }
@@ -108,7 +111,9 @@ function frame(now) {
       if (r.bottom < 0 || r.top > view.H) continue;
       const cc = c.getContext('2d');
       cc.clearRect(0, 0, c.width, c.height);
-      g.f.draw(cc, c.width, c.height, t + g.s.seed, { growth: Math.max(0.55, g.s.growth), health: 1, wilt: g.wilt, scale: 1.45, baseY: c.height * 1.02, spin: !REDUCED, twinkle: !REDUCED });
+      cc.globalAlpha = g.alpha ?? 1;
+      g.f.draw(cc, c.width, c.height, t + g.s.seed, { growth: Math.max(0.55, g.s.growth), health: 1, wilt: g.wilt, scale: g.ghost ? 1.2 : 1.45, baseY: c.height * 1.02, spin: !REDUCED, twinkle: !REDUCED });
+      cc.globalAlpha = 1;
     }
   }
 }

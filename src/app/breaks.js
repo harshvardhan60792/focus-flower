@@ -36,8 +36,9 @@ export function showBreakOverlay() {
     <div class="big" id="breakClock">${fmt(Math.ceil((S.phaseEnd - S.lastTick) / 1000))}</div>
     <ul>${tips.map((t) => `<li>${t}</li>`).join('')}</ul>
     <p class="small">Quick self-test while you rest: what's one thing you just learned? Say it out loud.</p>
-    <button class="ghost" id="skipBreak">Back to focus</button>`);
+    <div class="row center"><button class="primary" id="skipBreak">Back to focus</button><button class="ghost" id="finishBreak">Finish session</button></div>`);
   $('#skipBreak').onclick = () => endBreak();
+  $('#finishBreak').onclick = () => endSession();       // finishing during a break is one step
 }
 
 export function endBreak(at = Date.now(), auto = false) {

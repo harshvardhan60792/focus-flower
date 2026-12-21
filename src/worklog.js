@@ -84,6 +84,49 @@ export function streak(sessions, now = Date.now()) {
   return n;
 }
 
+// What the end-of-day review shows for the day containing `now`: totals plus every completed task / written point.
+// `work` = work sessions, `study` = study sessions (dated by when they were planted).
+export function dayReview(work, study, now = Date.now()) {
+  const a = dayStart(now), b = a + DAY;
+  const wl = sessionsOn(work, now), sl = study.filter((s) => s.date >= a && s.date < b);
+  const t = totals(wl);
+  const items = [], seen = new Set();
+  const add = (text, kind) => { const k = text.trim().toLowerCase(); if (text.trim() && !seen.has(k)) { seen.add(k); items.push({ text: text.trim(), kind }); } };
+  for (const s of wl) {
+    for (const k of s.tasks || []) if (k.done) add(k.text, 'task');
+    for (const n of (s.notes || '').split('\n')) add(n.replace(/^[-*•]\s*/, ''), 'note');
+  }
+  for (const s of sl) add(`${s.topic}: ${(s.points || []).length} point${(s.points || []).length === 1 ? '' : 's'} recalled`, 'study');
+  return { workFocused: t.focused, meeting: t.meeting, tasksDone: t.tasksDone, studyFocused: sl.reduce((x, s) => x + (s.focused || 0), 0), sessions: wl.length + sl.length, items };
+}
+
+// Streak with one "freeze" per calendar week (Monday-Sunday): a single missed day is bridged automatically
+// when the streak continues on the day before it. Returns { count, frozen: [start-of-day ts], freezeLeft }.
+// `freezeLeft` says whether the current week's freeze is still unused.
+export const weekStart = (ts) => { const d = new Date(dayStart(ts)); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
+export function streakInfo(sessions, now = Date.now()) {
+  const by = focusByDay(sessions);
+  const ok = (d) => (by.get(d) || 0) >= STREAK_MIN_SEC;
+  const usedWeeks = new Set(), frozen = [];
+  let n = 0, d = dayStart(now);
+  if (!ok(d)) d = dayStart(d - 1);                          // nothing yet today does not break it
+  for (let guard = 0; guard < 4000; guard++) {
+    if (ok(d)) { n++; d = dayStart(d - 1); continue; }
+    const wk = weekStart(d), prev = dayStart(d - 1);
+    if (n > 0 && !usedWeeks.has(wk) && ok(prev)) { usedWeeks.add(wk); frozen.push(d); d = prev; continue; }   // freeze bridges a single missed day
+    break;
+  }
+  return { count: n, frozen, freezeLeft: !usedWeeks.has(weekStart(now)) };
+}
+
+// Evening reminder: due when it is past the chosen time, less than 5 focused minutes were done today, and it has not fired today.
+export function shouldRemind({ on, time = '20:00', now = Date.now(), focusedSec = 0, lastDay = '' }) {
+  if (!on) return false;
+  const [h, m] = String(time).split(':').map((x) => +x || 0);
+  const t = new Date(now); t.setHours(h, m, 0, 0);
+  return now >= t.getTime() && focusedSec < STREAK_MIN_SEC && lastDay !== isoDate(now);
+}
+
 export function totals(list) {
   const t = { sessions: list.length, focused: 0, meeting: 0, away: 0, interruptions: 0, tasksDone: 0, tasksTotal: 0 };
   for (const s of list) {
@@ -177,7 +220,7 @@ export function standup(sessions, now = Date.now()) {
 }
 
 // Markdown summary of the last 7 days (work sessions + study revisions). `goalSec` = daily work goal.
-export function weeklyReport(work, study, now = Date.now(), goalSec = 4 * 3600) {
+export function weeklyReport(work, study, now = Date.now(), goalSec = 4 * 3600, reviews = {}) {
   const days = lastDays(work, 7, now);
   const L = [`# Weekly report: ${dateLabel(days[0].day)} to ${dateLabel(days[6].day)}`, ''];
   const tf = days.reduce((a, d) => a + d.focused, 0), tm = days.reduce((a, d) => a + d.meeting, 0);
@@ -202,6 +245,8 @@ export function weeklyReport(work, study, now = Date.now(), goalSec = 4 * 3600) 
     for (const r of s.reviews || []) if (r.at >= from && r.at < to) revised.set(s.topic, (revised.get(s.topic) || 0) + 1);
     if (s.date >= from && s.date < to && !revised.has(s.topic)) revised.set(s.topic, 0);
   }
+  const hl = days.map((d) => ({ d, r: reviews[isoDate(d.day)] })).filter((x) => x.r && (x.r.highlights || []).length);
+  if (hl.length) { L.push('', '## Highlights (from your end-of-day reviews)'); for (const { d, r } of hl) for (const h of r.highlights) L.push(`- ${new Date(d.day).toLocaleDateString('en-GB', { weekday: 'short' })}: ${h}`); }
   L.push('', '## Study topics');
   if (revised.size) for (const [t, n] of revised) L.push(`- ${t}${n ? ` (revised ${n}×)` : ' (studied)'}`); else L.push('- None');
   return L.join('\n') + '\n';

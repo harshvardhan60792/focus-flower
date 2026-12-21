@@ -3,8 +3,9 @@ import { Flower } from '../flower.js';
 import { loadSettings } from '../store.js';
 import { clamp, fmt } from './ui.js';
 export const WORK_DEFAULTS = { timer: 'open', focusMin: 50, breakMin: 10, rounds: 4, useCam: true, usePhone: false, single: false, awaySec: 30, eyeBreak: false, nudgeSound: false };
-export const settings = { appMode: 'study', type: 'screen', mode: 'pomodoro', focusMin: 25, breakMin: 5, rounds: 2, useCam: true, usePhone: true, eyeBreak: true, nudgeSound: true, lowPower: false, lastTopic: '', lastGoal: '', ...loadSettings() };
+export const settings = { appMode: 'study', type: 'screen', mode: 'pomodoro', focusMin: 25, breakMin: 5, rounds: 2, useCam: true, usePhone: true, eyeBreak: true, nudgeSound: true, lowPower: false, showMirror: false, lastTopic: '', lastGoal: '', ...loadSettings() };
 settings.work = { ...WORK_DEFAULTS, lastIntent: '', lastTasks: [], ...(settings.work || {}) };
+settings.evening = { on: false, time: '20:00', ...(settings.evening || {}) };   // optional evening streak reminder
 settings.goals = { work: 4, study: 2, ...(settings.goals || {}) };       // daily focus goals, hours
 export const lowPower = () => !!settings.lowPower;
 
@@ -49,6 +50,19 @@ export const scoreNow = () => { const d = S.focused + distTotal(); return d < 1 
 export function freeze(ms) { S.phaseStart += ms; if (S.phaseEnd) S.phaseEnd += ms; }
 
 export const seedGrowth = (g) => 0.1 + 0.9 * g;
+
+// Session layout: the flower is the hero (~half the viewport height), centred in the space between the header and the HUD.
+export const hudH = { v: 110 };
+export function fitSessionScene() {
+  const W = view.W, H = view.H, mobile = W <= 560;
+  const base = Math.min(W, H * 0.9) * 0.85;
+  const top = mobile ? 150 : 175, bottom = H - hudH.v - (mobile ? 22 : 40);
+  const avail = Math.max(140, bottom - top - 12);
+  const target = Math.min(avail, H * 0.52);
+  const S = Math.min(target / 0.8, 1.25 * W);                  // visible height is ~0.8 S when fully grown; the bloom is ~0.78 S wide
+  scene.scale = S / base;
+  scene.baseYv = (top + bottom) / 2 + Math.min(target, 0.8 * S) / 2;
+}
 
 export const isWorkS = () => S.active && S.kind === 'work';
 export const currentTask = () => S.tasks?.find((t) => !t.done);

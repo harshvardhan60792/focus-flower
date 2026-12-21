@@ -1,8 +1,9 @@
 // Today screen (work log, goals, 7-day chart, copy / export) and today-focus numbers.
-import { loadSessions, saveSettings, studySessions, workSessions } from '../store.js';
-import { dateLabel, dayMarkdown, dayStart, dur, hoursLabel, isoDate, lastDays, sessionsOn, standup, spanLabel, streak, toCSV, totals, weeklyReport } from '../worklog.js';
+import { loadReviews, loadSessions, saveSettings, studySessions, workSessions } from '../store.js';
+import { dateLabel, dayMarkdown, dayStart, dur, hoursLabel, isoDate, lastDays, sessionsOn, standup, spanLabel, streakInfo, toCSV, totals, weeklyReport } from '../worklog.js';
 import { S, scene, settings } from './state.js';
-import { $, DAY, clamp, esc, setAccent, toast } from './ui.js';
+import { openEod, reviewFor } from './eod.js';
+import { $, DAY, clamp, esc, setAccent, streakText, streakTitle, toast } from './ui.js';
 // Today's focused seconds of this kind (finished sessions + the live one), for the goal ring / A.widget
 export const goalKind = () => (S.active && S.kind === 'study' ? 'study' : 'work');
 export const goalSec = () => (settings.goals[goalKind()] || 1) * 3600;
@@ -29,13 +30,15 @@ export function showToday() {
   const now = Date.now();
   const list = sessionsOn(all, now);
   const t = totals(list);
+  const si = streakInfo(everything, now);
   $('#todayDate').textContent = dateLabel(now);
   $('#todayStats').innerHTML = `
     <div><b>${dur(t.focused)}</b><span>focused</span></div>
     <div><b>${dur(t.meeting)}</b><span>meetings</span></div>
     <div><b>${t.tasksDone}</b><span>tasks done</span></div>
     <div><b>${t.interruptions}</b><span>interruptions</span></div>
-    <div><b>${streak(everything, now)}🔥</b><span>day streak</span></div>`;
+    <div title="${esc(streakTitle(si))}"><b>${streakText(si)}</b><span>day streak</span></div>`;
+  $('#eodBtn').textContent = reviewFor(now) ? '🌙 Review saved · edit' : '🌙 Done for today';
   $('#timeline').innerHTML = list.length ? list.map((s) => `
     <div class="tl">
       <span class="when">${spanLabel(s, ' – ')}${s.clipped ? ' <span class="muted">(crosses midnight)</span>' : ''}</span>
@@ -79,7 +82,7 @@ for (const [id, key] of [['#goalWorkIn', 'work'], ['#goalStudyIn', 'study']]) {
   });
 }
 export async function copyText(text) {
-  window.__ff.lastCopied = text;
+  if (window.__ff) window.__ff.lastCopied = text;
   try { await navigator.clipboard.writeText(text); return true; }
   catch {
     const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
@@ -89,7 +92,7 @@ export async function copyText(text) {
 }
 $('#copyMd').onclick = async () => toast((await copyText(dayMarkdown(workSessions()))) ? 'Copied today as Markdown' : 'Could not copy');
 $('#standupCopy').onclick = async () => toast((await copyText($('#standupText').value)) ? 'Standup copied' : 'Could not copy');
-$('#copyWeek').onclick = async () => toast((await copyText(weeklyReport(workSessions(), studySessions(), Date.now(), settings.goals.work * 3600))) ? 'Weekly report copied' : 'Could not copy');
+$('#copyWeek').onclick = async () => toast((await copyText(weeklyReport(workSessions(), studySessions(), Date.now(), settings.goals.work * 3600, loadReviews()))) ? 'Weekly report copied' : 'Could not copy');
 $('#standupRegen').onclick = () => { $('#standupText').value = standup(workSessions()); };
 $('#exportCsv').onclick = () => {
   const a = document.createElement('a');
@@ -97,3 +100,4 @@ $('#exportCsv').onclick = () => {
   a.download = `focus-flower-work-${isoDate(Date.now())}.csv`;
   a.click();
 };
+$('#eodBtn').onclick = () => openEod();

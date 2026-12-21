@@ -86,3 +86,14 @@ Built to run in the background all day while you code, write, email and attend m
 - Pop-out widget redesigned: scales from 200x260 to 360x480+, icon buttons with tooltips, daily-goal bar.
 - New seedling look (two seed leaves and a glowing bud) before the flower grows; work-mode home flower uses work words.
 - Session flower draws at ~12 fps (10 in Work) and the webcam ASCII mirror uses a glyph atlas, to save CPU.
+
+## Round 5b: design + daily-use features
+- **Session:** the flower is the hero (~half the viewport height, centred); the HUD is a slim bar underneath (48 px clock, three stats, icon buttons with tooltips: Break, Away, Meeting, Interruption, Noise, Pop-out, Pause). The ASCII camera mirror is **off by default** (Options → *Show camera mirror*, or key `C`); when on it is a small rounded card whose edge takes the status colour.
+- **Seedling:** finer, softer particles while young; two small seed leaves low on the stem that fade out as true leaves appear; bud with a soft glow.
+- **First run:** 3-step walkthrough (Study/Work + what you're doing; private on-device webcam + widget; write what you remember → petals). Skippable, remembered. The home form shows only the mode switch, the main field, tasks (Work) and Start; everything else sits under **Options** with a one-line summary ("Pomodoro 25/5 ×2 · screen · webcam on"). All choices are remembered.
+- **Keys:** `N` new session (last intent prefilled, not during a running session), `?` shortcuts sheet, `Esc` closes dialogs, `Enter` in the main field starts. In a session: `Space` pause, `B` break, `L` away, `W` widget, `C` mirror, Work: `M` meeting, `I` interruption, `D` task done.
+- **Break overlay:** *Back to focus* (primary) and *Finish session* (finishes straight to recall / wrap-up).
+- **End of day:** Today → **Done for today** (also offered once per day by a toast after a session that ends after 17:00): totals, everything you completed, pick up to 3 highlights, *Tomorrow's first task* (prefills the next Work session), Copy standup. Saved per day (`focusflower.reviews.v1`) and listed in the weekly report.
+- **Save image:** bloom screen and garden cards export a 1080×1350 PNG (flower with petal words, topic, date, focused time, small mark), rendered offscreen at high particle density.
+- **Streak freeze:** one automatic freeze per Monday–Sunday week bridges a single missed day (shown as ❄). Optional **evening reminder** (Options): one notification/toast at your chosen time if under 5 focused minutes today (works while the app / PWA is open).
+- Toasts disappear after at most 4 s and never follow you to another screen.

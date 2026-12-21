@@ -2,17 +2,36 @@
 import { chime, setNoise } from '../audio.js';
 import { FocusDetector } from '../detector.js';
 import { Flower, PALETTES } from '../flower.js';
-import { clearLive, loadLive, loadSessions, saveLive } from '../store.js';
+import { clearLive, loadLive, loadSessions, saveLive, saveSettings } from '../store.js';
 import { endBreak, endEyeBreak, showBreakOverlay, showEyeOverlay, startBreak, startEyeBreak } from './breaks.js';
 import { notify, offName, setIdleChrome, showCards, updateChrome } from './chrome.js';
 import { registerGap, showGapCard } from './gap.js';
 import { go, showScreen } from './nav.js';
-import { A, DISTRACTED, GOOD, NEUTRAL, NUDGES, S, STATUS_TEXT, clockText, closeEvent, currentTask, detectGap, freeze, growthNow, isWorkS, lowPower, scene, scoreNow, settings, statusKey, tasksDone, view } from './state.js';
-import { showReflect, startRecall } from './study.js';
-import { $, $$, announce, clamp, closeOverlay, esc, fmt, hideNudge, isMobile, mins, setAccent, showNudge, toast } from './ui.js';
+import { A, DISTRACTED, GOOD, NEUTRAL, NUDGES, S, STATUS_TEXT, clockText, closeEvent, currentTask, detectGap, fitSessionScene, freeze, growthNow, hudH, isWorkS, lowPower, scene, scoreNow, settings, statusKey, tasksDone, view } from './state.js';
+import { placeAside, showReflect, startRecall } from './study.js';
+import { $, $$, announce, clamp, closeOverlay, esc, fmt, hideNudge, initIcons, mins, setAccent, setIcon, showNudge, toast } from './ui.js';
 import { closeWidget, initWidgetUi, toggleWidget } from './widgetui.js';
 import { showWrapup } from './work.js';
 export const video = $('#cam');
+initIcons();
+// The flower is sized from the space the HUD leaves, so refit whenever the HUD or the window changes size.
+const hudEl = $('#hud');
+const refit = () => { hudH.v = hudEl.offsetHeight || hudH.v; if (S.active && A.screen === 'session') fitSessionScene(); };
+if (typeof ResizeObserver === 'function') new ResizeObserver(refit).observe(hudEl);
+addEventListener('resize', refit);
+// "Show camera mirror" (a setting, off by default): the ASCII mirror is only drawn while it is visible.
+export const syncMirror = () => $('#mirrorBox').classList.toggle('hidden', !(S.active && S.cam && settings.showMirror && !lowPower()));
+export function setBreakIcon() { setIcon($('#breakBtn'), 'brk', S.mode === 'pomodoro' ? 'Break now (B)' : 'Take a break (B)'); }
+export function setPauseIcon() { setIcon($('#pauseBtn'), S.paused ? 'play' : 'pause', S.paused ? 'Resume (Space)' : 'Pause (Space)'); $('#pauseBtn').classList.toggle('on', !!S.paused); }
+export function setNoiseIcon() { setIcon($('#noiseBtn'), 'noise', S.noise ? 'Pink noise: on' : 'Pink noise'); $('#noiseBtn').classList.toggle('on', !!S.noise); }
+export function setMeetIcon() {
+  const on = S.meeting && S.offKind === 'meeting';
+  setIcon($('#meetBtn'), 'meet', on ? 'End meeting (M)' : 'Meeting mode (M)'); $('#meetBtn').classList.toggle('on', on);
+}
+export function setAwayIcon() {
+  const lunch = S.meeting && S.offKind === 'lunch';
+  setIcon($('#awayBtn'), 'away', lunch ? 'Back from away (L)' : 'Away / lunch: releases the camera, not counted (L)'); $('#awayBtn').classList.toggle('on', lunch);
+}
 export const GAP_MS = 3000;               // a tick this late = page was suspended / computer slept
 export const GAP_PROMPT_MS = 120000;      // ...and this late = ask what to do with the missing time
 export const IDLE_UNKNOWN_MS = 10 * 60000; // 10 min with no usable detection = also ask
@@ -128,7 +147,7 @@ $('#intBtn').onclick = () => logInterruption();
 export async function bootSession(resumed) {
   setAccent(S.palette);
   scene.flower = new Flower({ seed: S.seed, palette: S.palette, petals: 8, density: lowPower() ? 0.4 : 0.65 });
-  Object.assign(scene, { growth: resumed ? growthNow() : 0, health: 1, bloom: 0, wilt: 0, targetWilt: 0, cx: () => view.W / 2, baseY: () => (isMobile() ? view.H * 0.56 : view.H * 0.9), scale: isMobile() ? 1.0 : 1.05, dim: 1 });
+  Object.assign(scene, { growth: resumed ? growthNow() : 0, health: 1, bloom: 0, wilt: 0, targetWilt: 0, cx: () => view.W / 2, baseY: () => scene.baseYv, scale: 1, dim: 1 });
   A.detector?.setMinGap(detectGap()); A.detector?.setLowPower(lowPower());
   $('#sTopic').textContent = S.topic;
   $('#sGoal').textContent = S.goal ? '🎯 ' + S.goal : '';
@@ -139,11 +158,8 @@ export async function bootSession(resumed) {
   $('#scoreLbl').textContent = work ? 'interruptions' : 'focus score';
   $('#growLbl').textContent = work ? 'tasks done' : 'grown';
   $('#endBtn').textContent = work ? 'Finish & wrap up' : 'Finish & recall';
-  $('#breakBtn').textContent = S.mode === 'pomodoro' ? 'Break now' : 'Take break';
-  $('#noiseBtn').classList.remove('on'); $('#noiseBtn').textContent = '🔈 Noise';
-  $('#pauseBtn').textContent = S.paused ? 'Resume' : 'Pause';
-  $('#mirrorBox').classList.toggle('hidden', !S.cam || lowPower());
-  $('#meetBtn').textContent = S.meeting && S.offKind === 'meeting' ? '📞 End meeting' : '📞 Meeting';
+  setBreakIcon(); S.noise = false; setNoiseIcon(); setPauseIcon(); setMeetIcon(); setAwayIcon();
+  syncMirror();
   $('#gapCard').classList.add('hidden');
   if (S.gap) showGapCard();
   $('#overlay').classList.add('hidden');
@@ -152,6 +168,7 @@ export async function bootSession(resumed) {
   hideNudge();
   initWidgetUi();
   go('session');
+  refit();
   if (S.phase === 'break') showBreakOverlay();
   else if (S.eyeEnd) showEyeOverlay();
   S.shownKey = null; S.noise = false;
@@ -197,7 +214,7 @@ export async function startCamera() {
     } else {
       A.detector.stop();
       S.cam = false; S.state = S.meeting ? 'meeting' : 'off';
-      $('#mirrorBox').classList.add('hidden');
+      syncMirror();
       toast('Camera not available, so continuing in honour mode.', 4000);
     }
   }
@@ -302,17 +319,13 @@ export function setStatus(state, text) {
 export function togglePause() {
   if (!S.active) return;
   S.paused = !S.paused;
-  $('#pauseBtn').textContent = S.paused ? 'Resume' : 'Pause';
+  setPauseIcon();
   S.lastTick = Date.now();
   refresh(); A.widget?.update();
 }
 $('#pauseBtn').onclick = togglePause;
 $('#breakBtn').onclick = () => startBreak();
-$('#noiseBtn').onclick = () => {
-  S.noise = !S.noise; setNoise(S.noise);
-  $('#noiseBtn').classList.toggle('on', S.noise);
-  $('#noiseBtn').textContent = S.noise ? '🔊 Noise' : '🔈 Noise';
-};
+$('#noiseBtn').onclick = () => { S.noise = !S.noise; setNoise(S.noise); setNoiseIcon(); };
 $('#endBtn').onclick = () => endSession();
 addEventListener('keydown', (e) => {
   if (A.screen !== 'session' || !S.active || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
@@ -322,6 +335,9 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyM') setMeeting();
   else if (e.code === 'KeyL') setAway();
   else if (e.code === 'KeyI') logInterruption();
+  else if (e.code === 'KeyB') startBreak();
+  else if (e.code === 'KeyD') { if (!$('#taskBtn').disabled && S.kind === 'work') $('#taskBtn').click(); }
+  else if (e.code === 'KeyC') { settings.showMirror = !settings.showMirror; saveSettings(settings); syncMirror(); toast(settings.showMirror ? 'Camera mirror on' : 'Camera mirror off', 1400); }
 });
 
 // ----- the clock -----
@@ -541,8 +557,7 @@ export function refresh() {
     $('#taskTxt').textContent = t ? t.text : S.tasks.length ? 'All tasks done 🎉' : 'No tasks yet. Add one below.';
     $('#taskBtn .chk').textContent = t ? '○' : '✓';
     $('#taskBtn').disabled = !t;
-    $('#meetBtn').textContent = S.meeting && S.offKind === 'meeting' ? '📞 End meeting' : '📞 Meeting';
-    $('#meetBtn').classList.toggle('on', S.meeting && S.offKind === 'meeting');
+    setMeetIcon();
     $('#meetBtn').disabled = brk || (S.meeting && S.offKind === 'lunch');
     $('#intBtn').disabled = brk;
   } else {
@@ -550,9 +565,7 @@ export function refresh() {
     $('#growTxt').textContent = Math.round(clamp(S.focused / S.target) * 100) + '%';
   }
   $('#camMeeting').classList.toggle('hidden', !work);
-  const lunch = S.meeting && S.offKind === 'lunch';
-  $('#awayBtn').textContent = lunch ? '🍴 Back' : '🍴 Away';
-  $('#awayBtn').classList.toggle('on', lunch);
+  setAwayIcon();
   $('#awayBtn').disabled = brk || (S.meeting && S.offKind === 'meeting');
   $('#breakBtn').disabled = brk;
   $('#fatigueBar').style.width = Math.round((1 - S.fatigue) * 100) + '%';
@@ -583,6 +596,7 @@ export function endSession() {
   if (S.kind === 'work') { persist(); showWrapup(); return; }
   persist();                                   // keep until the flower is planted (reload-safe)
   showScreen('recall');
+  placeAside();
   startRecall({
     eyebrow: 'Brain dump',
     title: `What do you remember about ${S.topic}?`,

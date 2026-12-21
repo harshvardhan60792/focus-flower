@@ -10,7 +10,15 @@ import './app/study.js';
 import './app/garden.js';
 import './app/today.js';
 import './app/backup.js';
+import './app/share.js';
+import './app/eod.js';
+import './app/keys.js';
+import './app/reminder.js';
 import { S, A, scene } from './app/state.js';
+import * as eod from './app/eod.js';
+import * as share from './app/share.js';
+import * as reminder from './app/reminder.js';
+import { onboardingDone, startOnboarding } from './app/onboarding.js';
 import { tick } from './app/session.js';
 import { showHome } from './app/setup.js';
 import { startLoop } from './app/render.js';
@@ -19,12 +27,13 @@ import { setNotifier, autoBackup } from './store.js';
 
 // Test / debug hook: only in dev builds or with ?debug in the URL.
 if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) {
-  window.__ff = { S, scene, tick, get detector() { return A.detector; }, get widget() { return A.widget; } };
+  window.__ff = { S, scene, tick, get detector() { return A.detector; }, get widget() { return A.widget; }, eod, share, reminder };
 }
 setNotifier((msg) => toast(msg, 7000));      // storage problems (corrupt data, full disk) are never silent
 autoBackup();                                  // first start of the day: snapshot the data as it was
 showHome();
 startLoop();
+if (!onboardingDone()) startOnboarding();      // first visit: 3-step walkthrough, skippable, remembered
 
 // Offline support: the service worker (built by vite.config.js) caches the app, the wasm and the AI models.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

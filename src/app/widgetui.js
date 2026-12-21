@@ -5,7 +5,7 @@ import { notify, offName } from './chrome.js';
 import { endSession, logInterruption, persist, setAway, setMeeting, togglePause } from './session.js';
 import { A, GOOD, NEUTRAL, S, STATUS_TEXT, clockText, currentTask, detectGap, growthNow, lowPower, scoreNow, seedGrowth, statusKey, tasksDone } from './state.js';
 import { goalSec, todayFocused } from './today.js';
-import { $, REDUCED, clamp, toast } from './ui.js';
+import { $, REDUCED, clamp, setIcon, toast } from './ui.js';
 import { completeTask } from './work.js';
 // ----- pop-out A.widget (Document Picture-in-Picture) -----
 export const widgetActions = {
@@ -43,7 +43,7 @@ export function initWidgetUi() {
   tip.classList.toggle('hidden', ok);
   tip.textContent = ok ? '' : 'The always-on-top widget needs Chrome or Edge 116+. The tab title and icon still show your timer.';
   tip.title = tip.textContent;
-  $('#popBtn').textContent = '🗗 Pop-out widget (W)';
+  syncWidgetUi();
 }
 export async function toggleWidget() {
   if (A.widget) { closeWidget(); return; }
@@ -55,7 +55,8 @@ export async function toggleWidget() {
 }
 export function closeWidget() { const w = A.widget; A.widget = null; w?.close(); syncWidgetUi(); }
 export function syncWidgetUi() {
-  $('#popBtn').textContent = A.widget ? '🗗 Close widget' : '🗗 Pop-out widget (W)';
+  setIcon($('#popBtn'), 'popout', A.widget ? 'Close the pop-out widget (W)' : 'Always-on-top mini widget (W)');
+  $('#popBtn').classList.toggle('on', !!A.widget);
   if (A.widget) $('#widgetTip').classList.add('hidden');
 }
 $('#popBtn').onclick = toggleWidget;

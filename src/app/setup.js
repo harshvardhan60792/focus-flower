@@ -25,7 +25,8 @@ export function showHome() {
   const topics = [...new Set(studySessions().map((s) => s.topic))];
   $('#topics').innerHTML = topics.map((t) => `<option value="${esc(t)}">`).join('');
   for (const k of ['focusMin', 'breakMin', 'rounds']) $('#' + k).value = settings[k];
-  for (const k of ['useCam', 'usePhone', 'eyeBreak', 'nudgeSound', 'lowPower']) $('#' + k).checked = settings[k];
+  for (const k of ['useCam', 'usePhone', 'eyeBreak', 'nudgeSound', 'lowPower', 'showMirror']) $('#' + k).checked = settings[k];
+  syncShared();
   if (!$('#topic').value) $('#topic').value = settings.lastTopic || '';
   if (!$('#goal').value) $('#goal').value = settings.lastGoal || '';
   const q = $('#quickStudy');
@@ -33,6 +34,7 @@ export function showHome() {
   q.textContent = `↻ Start again: ${settings.lastTopic}`;
   q.setAttribute('aria-label', `Start again: ${settings.lastTopic}`);
   updateModeHint();
+  updateSummaries();
   updateDueBadge();
   showResumeCard();
   showBackupReminder();
@@ -44,15 +46,21 @@ export function updateDueBadge() {
   b.textContent = n; b.classList.toggle('hidden', !n);
 }
 
-$('#setup').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const topic = $('#topic').value.trim() || 'Study', goal = $('#goal').value.trim();
+// Read the study form into settings (does not save). Used on submit and whenever an option changes, so everything is remembered.
+function readStudy() {
   Object.assign(settings, {
     type: typeChips.get(), mode: modeChips.get(),
     focusMin: +$('#focusMin').value || 25, breakMin: +$('#breakMin').value || 5, rounds: +$('#rounds').value || 1,
     useCam: $('#useCam').checked, usePhone: $('#usePhone').checked, eyeBreak: $('#eyeBreak').checked, nudgeSound: $('#nudgeSound').checked,
-    lowPower: $('#lowPower').checked, lastTopic: topic, lastGoal: goal,
+    lowPower: $('#lowPower').checked, showMirror: $('#showMirror').checked,
   });
+  settings.evening = { on: $('#evRem').checked, time: $('#evTime').value || '20:00' };
+}
+$('#setup').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const topic = $('#topic').value.trim() || 'Study', goal = $('#goal').value.trim();
+  readStudy();
+  Object.assign(settings, { lastTopic: topic, lastGoal: goal });
   saveSettings(settings);
   startSession(topic, goal);
 });
@@ -84,6 +92,47 @@ export function updateWorkModeHint(v = wModeChips.get()) {
     pomodoro: 'Fixed blocks with breaks. Good for admin and tasks you keep putting off.',
   }[v];
 }
+// Settings shared by both forms (reminder, low power, mirror)
+function syncShared() {
+  $('#evRem').checked = $('#wEvRem').checked = settings.evening.on;
+  $('#evTime').value = $('#wEvTime').value = settings.evening.time;
+  $('#lowPower').checked = $('#wLow').checked = settings.lowPower;
+  $('#showMirror').checked = $('#wShowMirror').checked = settings.showMirror;
+}
+
+// "Options" shows a one-line summary of what is currently chosen, so the form stays short.
+const TYPE_LABEL = { screen: 'screen', paper: 'paper', lecture: 'lecture', coding: 'coding' };
+export function updateSummaries() {
+  const n = (id, d) => +$(id).value || d;
+  const pomo = (f, b, r) => `Pomodoro ${n(f, 25)}/${n(b, 5)} ×${n(r, 2)}`;
+  const study = [modeChips.get() === 'pomodoro' ? pomo('#focusMin', '#breakMin', '#rounds') : 'Flowtime', TYPE_LABEL[typeChips.get()], $('#useCam').checked ? 'webcam on' : 'webcam off'];
+  $('#optSumStudy').textContent = study.join(' · ');
+  const wm = wModeChips.get();
+  const work = [wm === 'pomodoro' ? pomo('#wFocusMin', '#wBreakMin', '#wRounds') : wm === 'open' ? 'Open timer' : 'Flowtime', $('#wUseCam').checked ? 'webcam on' : 'webcam off'];
+  if ($('#wSingle').checked) work.push('single screen');
+  $('#optSumWork').textContent = work.join(' · ');
+}
+for (const [form, read] of [['#setup', () => readStudy()], ['#setupWork', () => readWork()]]) {
+  const f = $(form);
+  f.addEventListener('input', updateSummaries);
+  f.addEventListener('click', () => setTimeout(updateSummaries, 0));
+  f.addEventListener('change', () => { read(); syncShared(); saveSettings(settings); updateSummaries(); });
+}
+// remember whether Options is open
+for (const id of ['#optStudy', '#optWork']) {
+  const d = $(id);
+  d.open = localStorage.getItem('ff.optOpen') === '1';
+  d.addEventListener('toggle', () => { localStorage.setItem('ff.optOpen', d.open ? '1' : '0'); $$('details.opts').forEach((o) => { o.open = d.open; }); });
+}
+
+// Key N: jump to a new session with your last intent prefilled and ready to edit
+export function focusMain() {
+  const work = isWork();
+  const el = $(work ? '#wIntent' : '#topic');
+  el.value = (work ? settings.work.lastIntent : settings.lastTopic) || el.value;
+  el.focus(); el.select();
+}
+
 export function applyAppMode() {
   const work = isWork();
   $$('#modeSwitch button').forEach((b) => { const on = b.dataset.v === settings.appMode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
@@ -95,7 +144,7 @@ export function applyAppMode() {
     : 'A study timer that notices when you drift, suggests breaks when you\'re tired, and turns the points you recall into petals.';
   document.body.dataset.mode = work ? 'work' : 'study';
   if (scene.homeFlower) scene.homeFlower.words = HOME_WORDS[work ? 'work' : 'study'];
-  if (work) showWorkSetup();
+  if (work) showWorkSetup(); else syncShared();
 }
 
 let wTasks = [];                                     // task texts for the session being set up
@@ -129,14 +178,17 @@ export function showWorkSetup() {
   wModeChips.set(w.timer); updateWorkModeHint(w.timer);
   $('#wFocusMin').value = w.focusMin; $('#wBreakMin').value = w.breakMin; $('#wRounds').value = w.rounds;
   $('#wUseCam').checked = w.useCam; $('#wUsePhone').checked = w.usePhone; $('#wSingle').checked = w.single;
-  $('#wEye').checked = w.eyeBreak; $('#wSound').checked = w.nudgeSound; $('#wAway').value = w.awaySec; $('#wLow').checked = settings.lowPower;
+  $('#wEye').checked = w.eyeBreak; $('#wSound').checked = w.nudgeSound; $('#wAway').value = w.awaySec; $('#wLow').checked = settings.lowPower; $('#wShowMirror').checked = settings.showMirror;
+  syncShared();
   if (!$('#wIntent').value) $('#wIntent').value = w.lastIntent || '';
   const qw = $('#quickWork');
   qw.classList.toggle('hidden', !w.lastIntent);
   qw.textContent = `↻ Start again: ${w.lastIntent}`;
   qw.setAttribute('aria-label', `Start again: ${w.lastIntent}`);
   $('#wIntents').innerHTML = [...new Set(workSessions().map((s) => s.topic))].map((t) => `<option value="${esc(t)}">`).join('');
+  if (w.tomorrow?.text) { addWTask(w.tomorrow.text); delete w.tomorrow; saveSettings(settings); }   // "Tomorrow's first task" from the end-of-day review
   renderWTasks();
+  updateSummaries();
   const ns = pendingNextStep(), card = $('#nextStepCard');
   if (ns) {
     const ago = Math.max(0, Math.round((Date.now() - ns.date) / DAY));
@@ -149,16 +201,20 @@ export function showWorkSetup() {
   } else card.classList.add('hidden');
 }
 
-$('#setupWork').addEventListener('submit', (e) => {
-  e.preventDefault();
-  addWTask($('#wTaskIn').value); $('#wTaskIn').value = '';
+function readWork() {
   Object.assign(settings.work, {
     timer: wModeChips.get(), focusMin: +$('#wFocusMin').value || 50, breakMin: +$('#wBreakMin').value || 10, rounds: +$('#wRounds').value || 4,
     useCam: $('#wUseCam').checked, usePhone: $('#wUsePhone').checked, single: $('#wSingle').checked,
     eyeBreak: $('#wEye').checked, nudgeSound: $('#wSound').checked, awaySec: +$('#wAway').value || 30,
   });
+  settings.lowPower = $('#wLow').checked; settings.showMirror = $('#wShowMirror').checked;
+  settings.evening = { on: $('#wEvRem').checked, time: $('#wEvTime').value || '20:00' };
+}
+$('#setupWork').addEventListener('submit', (e) => {
+  e.preventDefault();
+  addWTask($('#wTaskIn').value); $('#wTaskIn').value = '';
+  readWork();
   const intent = $('#wIntent').value.trim() || 'Work';
-  settings.lowPower = $('#wLow').checked;
   settings.work.lastIntent = intent;
   saveSettings(settings);
   const ns = pendingNextStep(); if (ns) updateSession(ns.id, (x) => { x.nextSeen = true; });   // you've seen the reminder

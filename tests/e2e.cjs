@@ -15,10 +15,11 @@ const check = (name, ok, detail = '') => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function launch(clip = FACE, { viewport = { width: 1280, height: 800 } } = {}) {
+async function launch(clip = FACE, { viewport = { width: 1280, height: 800 }, onboard = false } = {}) {
   const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=' + clip, '--enable-unsafe-swiftshader'] });
   const ctx = await browser.newContext({ viewport, permissions: ['camera'], acceptDownloads: true });
-  await ctx.addInitScript(() => { window.Notification = class { static permission = 'granted'; static requestPermission = async () => 'granted'; constructor() {} close() {} }; localStorage.getItem('ff.tipWidgetSeen') || localStorage.setItem('ff.tipWidgetSeen', '1'); });
+  if (onboard) await ctx.addInitScript(() => { window.__keepOnboard = true; });
+  await ctx.addInitScript(() => { window.Notification = class { static permission = 'granted'; static requestPermission = async () => 'granted'; constructor() {} close() {} }; localStorage.getItem('ff.tipWidgetSeen') || localStorage.setItem('ff.tipWidgetSeen', '1'); if (!window.__keepOnboard) localStorage.getItem('ff.onboardDone') || localStorage.setItem('ff.onboardDone', '1'); });
   const page = await ctx.newPage();
   const errs = [], ext = [];
   page.on('request', (r) => { const u = r.url(); if (/^https?:/.test(u) && !u.startsWith(BASE)) ext.push(u); });
@@ -27,8 +28,10 @@ async function launch(clip = FACE, { viewport = { width: 1280, height: 800 } } =
   page.on('dialog', (d) => d.accept());
   return { browser, ctx, page, errs, ext };
 }
+const noCam = async (page) => { if (!(await page.evaluate(() => document.querySelector('#optStudy').open))) await page.click('#optStudy summary'); await page.uncheck('#useCam'); };
 const S = (page, fn) => page.evaluate(fn);
 const visible = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); return !!e && !e.classList.contains('hidden') && e.offsetParent !== null; }, sel);
+const shown = (page, sel) => page.evaluate((x) => !document.querySelector(x).classList.contains('hidden'), sel);   // fixed-position modals have no offsetParent
 const screenOf = (page) => page.evaluate(() => document.querySelector('.screen:not(.hidden)')?.id);
 async function waitState(page, state, secs = 70) {
   for (let i = 0; i < secs; i++) { if ((await page.evaluate(() => __ff.S.state)) === state) return true; await sleep(1000); }
@@ -40,7 +43,7 @@ async function studyFlow() {
   const { browser, page, errs, ext } = await launch(FACE);
   await page.goto(URL); await sleep(800);
   check('home shown', (await screenOf(page)) === 'home');
-  await page.fill('#topic', 'Computer <b>Networks</b>'); await page.fill('#goal', 'learn TCP');
+  await page.fill('#topic', 'Computer <b>Networks</b>'); await page.click('#optStudy summary'); await page.fill('#goal', 'learn TCP');
   await page.click('#setup button[type=submit]');
   check('session screen', (await screenOf(page)) === 'session');
   const prep = await page.waitForSelector('#prep:not(.hidden)', { timeout: 10000 }).then(async (el) => el.innerText()).catch(() => '');
@@ -134,7 +137,7 @@ async function resumeFlow() {
   section = 'resume';
   const { browser, page, errs } = await launch(FACE);
   await page.goto(URL); await sleep(600);
-  await page.fill('#topic', 'Resume me'); await page.uncheck('#useCam'); await page.click('#setup button[type=submit]');
+  await page.fill('#topic', 'Resume me'); await noCam(page); await page.click('#setup button[type=submit]');
   await sleep(2500);
   await page.reload(); await sleep(900);
   check('resume card shown', await visible(page, '#resumeCard'));
@@ -157,7 +160,7 @@ async function gapFlow() {
   for (const choice of ['discard', 'break', 'focus']) {
     const { browser, page, errs } = await launch(FACE);
     await page.goto(URL); await sleep(600);
-    await page.fill('#topic', 'Gap test'); await page.uncheck('#useCam'); await page.click('#setup button[type=submit]'); await sleep(2500);
+    await page.fill('#topic', 'Gap test'); await noCam(page); await page.click('#setup button[type=submit]'); await sleep(2500);
     await page.evaluate(() => { const real = Date.now.bind(Date); const off = (2 * 3600 + 3 * 60) * 1000; Date.now = () => real() + off; });
     await sleep(1500);
     check(choice + ': gap card shown', await visible(page, '#gapCard'));
@@ -273,9 +276,193 @@ async function offlineFlow() {
   await browser.close();
 }
 
+// ---------- Round 5b ----------
+const settingsKey = 'focusflower.settings.v1';
+const seedLS = (page, key, val) => page.evaluate(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [key, val]);
+const workSeed = (id, topic, h, tasks, extra = {}) => { const st = new Date(); st.setHours(h, 0, 0, 0); return { id, kind: 'work', topic, date: st.getTime(), end: st.getTime() + 2400e3, type: 'work', mode: 'open', focused: 2000, total: 2400, meeting: 200, away: 0, score: 100, tasks, interruptions: [], notes: 'Reviewed the PR', nextStep: '', points: ['Reviewed the PR'], palette: 1, seed: 5, growth: 0.8, stage: 0, reviews: [], ...extra }; };
+const pngSize = (buf) => ({ sig: buf.slice(1, 4).toString('ascii'), w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) });
+
+async function onboardFlow() {
+  section = 'onboarding';
+  let { browser, page, errs } = await launch(FACE, { onboard: true });
+  await page.goto(URL); await sleep(900);
+  check('first visit shows the walkthrough', await shown(page, '#onboard'));
+  check('step 1 of 3', /1 of 3/i.test(await page.innerText('#onboard')));
+  await page.click('#obSkip'); await sleep(200);
+  check('skip hides it and remembers', !(await shown(page, '#onboard')) && (await page.evaluate(() => localStorage.getItem('ff.onboardDone'))) === '1');
+  await page.reload(); await sleep(800);
+  check('not shown again after reload', !(await shown(page, '#onboard')));
+  check('no page errors (skip)', errs.length === 0, errs.join(' | '));
+  await browser.close();
+  ({ browser, page, errs } = await launch(FACE, { onboard: true }));
+  await page.goto(URL); await sleep(900);
+  await page.click('#obMode [data-v=work]'); await page.click('#obSub [data-v=pomodoro]');
+  await page.click('#obNext'); await sleep(150);
+  check('step 2 (privacy / widget)', /2 of 3/i.test(await page.innerText('#onboard')) && /widget/i.test(await page.innerText('#onboard')));
+  await page.click('#obNext'); await sleep(250);
+  check('step 3 (petals)', /3 of 3/i.test(await page.innerText('#onboard')) && /petal/i.test(await page.innerText('#onboard')));
+  await page.click('#obNext'); await sleep(250);
+  check('completing closes it and remembers', !(await shown(page, '#onboard')) && (await page.evaluate(() => localStorage.getItem('ff.onboardDone'))) === '1');
+  const st = await page.evaluate(() => JSON.parse(localStorage.getItem('focusflower.settings.v1')));
+  check('step 1 choices saved (Work + Pomodoro)', st.appMode === 'work' && st.work.timer === 'pomodoro', JSON.stringify(st).slice(0, 160));
+  check('work form shown with intent focused', (await visible(page, '#setupWork')) && (await page.evaluate(() => document.activeElement.id)) === 'wIntent');
+  check('no page errors (complete)', errs.length === 0, errs.join(' | '));
+  await browser.close();
+}
+
+async function optionsFlow() {
+  section = 'options';
+  const { browser, page, errs } = await launch(FACE);
+  await page.goto(URL); await sleep(800);
+  check('Options collapsed by default', !(await page.evaluate(() => document.querySelector('#optStudy').open)));
+  check('only main field + Start visible', (await visible(page, '#topic')) && !(await page.locator('#focusMin').isVisible()) && !(await page.locator('#goal').isVisible()));
+  const sum = await page.innerText('#optSumStudy');
+  check('one-line summary of choices', /Pomodoro 25\/5 ×2/.test(sum) && /webcam on/.test(sum), sum);
+  await page.click('#optStudy summary'); await page.fill('#focusMin', '30'); await page.click('#useCam'); await sleep(150);
+  const sum2 = await page.innerText('#optSumStudy');
+  check('summary updates live', /Pomodoro 30\/5 ×2/.test(sum2) && /webcam off/.test(sum2), sum2);
+  await page.reload(); await sleep(800);
+  check('options remembered after reload', (await page.inputValue('#focusMin')) === '30' && !(await page.isChecked('#useCam')) && /webcam off/.test(await page.innerText('#optSumStudy')));
+  await page.fill('#topic', 'Enter to start'); await page.press('#topic', 'Enter'); await sleep(600);
+  check('Enter in the main field starts the session', (await screenOf(page)) === 'session' && (await page.evaluate(() => __ff.S.topic)) === 'Enter to start');
+  const labels = await page.evaluate(() => [...document.querySelectorAll('.icoBtn')].map((b) => b.getAttribute('aria-label') + '|' + b.title));
+  check('HUD icon buttons have aria-label + tooltip', labels.length >= 5 && labels.every((l) => l.split('|').every((x) => x.length > 2)), labels.join(';'));
+  check('camera mirror hidden by default', !(await visible(page, '#mirrorBox')));
+  check('no page errors', errs.length === 0, errs.join(' | '));
+  await browser.close();
+}
+
+async function keysFlow() {
+  section = 'keys';
+  const { browser, page, errs } = await launch(FACE);
+  await page.goto(URL); await sleep(500);
+  await seedLS(page, settingsKey, { lastTopic: 'Operating Systems', appMode: 'study' });
+  await page.reload(); await sleep(700);
+  await page.click('.top [data-go=garden]'); await sleep(500);
+  await page.keyboard.press('KeyN'); await sleep(300);
+  check('N opens home', (await screenOf(page)) === 'home');
+  check('N prefills the last topic and focuses it', (await page.inputValue('#topic')) === 'Operating Systems' && (await page.evaluate(() => document.activeElement.id)) === 'topic');
+  await page.keyboard.press('KeyN'); await sleep(200);
+  check('N while typing types an n', (await page.inputValue('#topic')).endsWith('n') || (await page.inputValue('#topic')) === 'n');
+  await page.click('.top [data-go=today]'); await sleep(300);
+  await page.keyboard.press('Shift+Slash'); await sleep(300);
+  check('? opens the shortcuts sheet', await shown(page, '#keysSheet'));
+  const t = await page.innerText('#keysSheet');
+  check('sheet lists every key', ['N', '?', 'Space', 'B', 'L', 'W', 'C', 'M', 'I', 'D', 'Enter', 'Esc'].every((k) => new RegExp('(^|\\s)' + k.replace('?', '\\?') + '(\\s|$)').test(t)), t.replace(/\n/g, ' ').slice(0, 240));
+  await page.keyboard.press('Escape'); await sleep(200);
+  check('Esc closes the sheet', !(await shown(page, '#keysSheet')));
+  await page.fill('#topic', 'x').catch(() => {});
+  check('no page errors', errs.length === 0, errs.join(' | '));
+  await browser.close();
+}
+
+async function breakFlow() {
+  section = 'break';
+  const { browser, page, errs } = await launch(FACE);
+  await page.goto(URL); await sleep(500);
+  await page.fill('#topic', 'Break finish'); await noCam(page); await page.click('#setup button[type=submit]'); await sleep(1500);
+  await page.keyboard.press('KeyB'); await sleep(400);
+  check('B starts a break', await visible(page, '#overlay') && /Back to focus/.test(await page.innerText('#overlay')));
+  check('both buttons present (primary + secondary)', (await page.locator('#skipBreak.primary').count()) === 1 && (await page.locator('#finishBreak').count()) === 1);
+  await page.click('#finishBreak'); await sleep(500);
+  check('Finish session during a break goes straight to recall', (await screenOf(page)) === 'recall' && !(await visible(page, '#overlay')));
+  await page.fill('#recallText', 'one point'); await page.click('#recallDone'); await page.click('#saveBtn'); await sleep(800);
+  check('saved', (await screenOf(page)) === 'bloom');
+  check('no page errors', errs.length === 0, errs.join(' | '));
+  await browser.close();
+}
+
+async function layoutFlow() {
+  section = 'layout';
+  const { browser, page, errs } = await launch(FACE, { viewport: { width: 1440, height: 900 } });
+  await page.goto(URL); await sleep(500);
+  await page.fill('#topic', 'Hero flower'); await noCam(page); await page.click('#setup button[type=submit]'); await sleep(1500);
+  const m = await page.evaluate(() => { const s = __ff.scene; const base = Math.min(innerWidth, innerHeight * 0.9) * 0.85; return { h: 0.8 * s.scale * base / innerHeight, cx: s.cx() / innerWidth, base: s.baseY() / innerHeight, hud: document.querySelector('#hud').getBoundingClientRect().top / innerHeight }; });
+  check('desktop: flower is ~half the viewport height', m.h > 0.45 && m.h < 0.6, JSON.stringify(m));
+  check('flower centred and above the HUD', Math.abs(m.cx - 0.5) < 0.01 && m.base < m.hud, JSON.stringify(m));
+  await page.keyboard.press('KeyC'); await sleep(300);
+  check('C shows the mirror setting', (await page.evaluate(() => JSON.parse(localStorage.getItem('focusflower.settings.v1')).showMirror)) === true);
+  await page.setViewportSize({ width: 390, height: 844 }); await sleep(600);
+  const mm = await page.evaluate(() => { const s = __ff.scene; return { b: s.baseY() / innerHeight, hud: document.querySelector('#hud').getBoundingClientRect().top / innerHeight, sw: document.documentElement.scrollWidth }; });
+  check('phone: flower above the HUD, no sideways scroll', mm.b < mm.hud && mm.sw <= 390, JSON.stringify(mm));
+  // toasts never linger
+  await page.evaluate(() => document.querySelector('#toast').classList.add('hidden'));
+  await page.keyboard.press('KeyC'); await sleep(300);
+  check('toast shows', await shown(page, '#toast'));
+  await sleep(4300);
+  check('toast gone within 4 s', !(await shown(page, '#toast')));
+  check('no page errors', errs.length === 0, errs.join(' | '));
+  await browser.close();
+}
+
+async function eodFlow() {
+  section = 'eod';
+  const { browser, page, errs } = await launch(FACE);
+  await page.goto(URL); await sleep(500);
+  await seedLS(page, 'focusflower.sessions.v1', [workSeed('w1', 'Billing export', 9, [{ text: 'Write test', done: true }, { text: 'Fix bug', done: true }, { text: 'Email finance', done: false }]), workSeed('w2', 'Reviews', 14, [{ text: 'Review auth PR', done: true }, { text: 'Deploy', done: true }], { notes: 'Unblocked deploy' })]);
+  await page.reload(); await sleep(700);
+  await page.click('.top [data-go=today]'); await sleep(500);
+  await page.click('#eodBtn'); await sleep(300);
+  check('Done for today opens the review', await shown(page, '#eod'));
+  check('totals + all completed items listed', /work focus/.test(await page.innerText('#eodTotals')) && (await page.locator('#eodItems li').count()) >= 5, String(await page.locator('#eodItems li').count()));
+  for (let i = 0; i < 4; i++) await page.locator('#eodItems input').nth(i).check({ force: true }).catch(() => {});
+  check('at most 3 highlights', (await page.locator('#eodItems input:checked').count()) === 3 && (await page.locator('#eodItems input:disabled').count()) >= 1);
+  await page.fill('#eodTomorrow', 'Ship the invoice PDF');
+  await page.click('#eodCopy'); await sleep(300);
+  const copied = await page.evaluate(() => window.__ff.lastCopied || '');
+  check('Copy standup includes highlights + tomorrow', /Highlights/.test(copied) && /Ship the invoice PDF/.test(copied), copied.slice(0, 200));
+  await page.click('#eodSave'); await sleep(300);
+  const rev = await page.evaluate(() => JSON.parse(localStorage.getItem('focusflower.reviews.v1')));
+  const k = Object.keys(rev)[0];
+  check('review saved per day', Object.keys(rev).length === 1 && rev[k].highlights.length === 3 && rev[k].tomorrow === 'Ship the invoice PDF', JSON.stringify(rev));
+  await page.click('#copyWeek'); await sleep(300);
+  check('weekly report shows highlights', /Highlights/.test(await page.evaluate(() => window.__ff.lastCopied || '')));
+  await page.click('.top [data-go=home]'); await sleep(300); await page.click('#modeSwitch [data-v=work]'); await sleep(300);
+  check("tomorrow's first task prefills the Work session", /Ship the invoice PDF/.test(await page.innerText('#wTaskList')));
+  const a = await page.evaluate(() => __ff.eod.maybeOfferEod(new Date(2026, 5, 1, 18, 5).getTime()));
+  check('offered after 17:00 (once per day)', a === true && /Wrapping up/.test(await toastText(page)), await toastText(page));
+  check('not offered twice the same day', (await page.evaluate(() => __ff.eod.maybeOfferEod(new Date(2026, 5, 1, 19, 0).getTime()))) === false);
+  check('not offered before 17:00', (await page.evaluate(() => __ff.eod.maybeOfferEod(new Date(2026, 5, 2, 10, 0).getTime()))) === false);
+  await page.click('.top [data-go=garden]'); await sleep(200);
+  check('toast cleared when the screen changes', !(await shown(page, '#toast')));
+  // evening reminder
+  await seedLS(page, 'focusflower.sessions.v1', []); await seedLS(page, settingsKey, { appMode: 'study', evening: { on: true, time: '00:00' } }); await page.reload(); await sleep(700);
+  const r1 = await page.evaluate(() => __ff.reminder.checkReminder()), r2 = await page.evaluate(() => __ff.reminder.checkReminder());
+  check('evening reminder fires once when under 5 focused min', r1 === true && r2 === false && /5 focused minutes/.test(await toastText(page)), String(r1) + r2);
+  check('no page errors', errs.length === 0, errs.join(' | '));
+  await browser.close();
+}
+
+async function shareFlow() {
+  section = 'share';
+  const { browser, page, errs } = await launch(FACE);
+  await page.goto(URL); await sleep(500);
+  const mk3 = (id, ago) => studySeed(id, 'Topic ' + id, ago);
+  await seedLS(page, 'focusflower.sessions.v1', [mk3('a', 3), mk3('b', 1), mk3('c', 0)]);
+  await page.reload(); await sleep(600);
+  await page.click('.top [data-go=garden]'); await sleep(900);
+  const fs = require('fs');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('.bed .img >> nth=0')]);
+  const buf = fs.readFileSync(await dl.path()); const z = pngSize(buf);
+  check('garden card exports a PNG 1080x1350', z.sig === 'PNG' && z.w === 1080 && z.h === 1350, JSON.stringify(z) + ' ' + dl.suggestedFilename());
+  check('image file named after the topic', /^focus-flower-topic-.*\.png$/.test(dl.suggestedFilename()), dl.suggestedFilename());
+  await page.click('.bed .view >> nth=0'); await sleep(700);
+  const [dl2] = await Promise.all([page.waitForEvent('download'), page.click('#bloomSave')]);
+  const z2 = pngSize(fs.readFileSync(await dl2.path()));
+  check('bloom screen exports a PNG 1080x1350', z2.sig === 'PNG' && z2.w === 1080 && z2.h === 1350, JSON.stringify(z2));
+  await page.click('#bloom [data-go=garden]'); await sleep(600);
+  check('streak shows a freeze snowflake (days 0,1,3 -> day 2 frozen)', /❄/.test(await page.innerText('#gstats')), await page.innerText('#gstats'));
+  check('garden: next-revision row', /Next revision/.test(await page.innerText('#nextRow')) || (await page.locator('#nextRow').innerText()) === '');
+  await seedLS(page, 'focusflower.sessions.v1', []); await page.reload(); await sleep(600);
+  await page.click('.top [data-go=garden]'); await sleep(600);
+  check('empty garden state invites the first flower', /Finish a study session to plant your first flower/.test(await page.innerText('#beds')));
+  check('no page errors', errs.length === 0, errs.join(' | '));
+  await browser.close();
+}
+
 (async () => {
   const only = process.argv[2];
-  const flows = { study: studyFlow, work: workFlow, resume: resumeFlow, gap: gapFlow, away: awayFlow, data: dataFlow, ...(process.env.OFFLINE ? { offline: offlineFlow } : {}) };
+  const flows = { study: studyFlow, work: workFlow, resume: resumeFlow, gap: gapFlow, away: awayFlow, data: dataFlow, onboarding: onboardFlow, options: optionsFlow, keys: keysFlow, break: breakFlow, layout: layoutFlow, eod: eodFlow, share: shareFlow, ...(process.env.OFFLINE ? { offline: offlineFlow } : {}) };
   for (const [k, fn] of Object.entries(flows)) {
     if (only && only !== k) continue;
     try { await fn(); } catch (e) { fails.push(`${k}: threw ${e.message}`); console.log(` FAIL ${k} threw`, e.stack.split('\n').slice(0, 4).join(' | ')); }

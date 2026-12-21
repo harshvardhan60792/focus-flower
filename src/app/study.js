@@ -4,8 +4,20 @@ import { INTERVALS, addSession, clearLive, updateSession, wiltOf } from '../stor
 import { setFavicon, setIdleChrome } from './chrome.js';
 import { showScreen } from './nav.js';
 import { updateDueBadge } from './setup.js';
-import { S, scene, scoreNow, view } from './state.js';
+import { A, S, scene, scoreNow, view } from './state.js';
+import { maybeOfferEod } from './eod.js';
+import { shareState } from './share.js';
 import { $, $$, chipGroup, clamp, esc, fmt, linesOf, mins, setAccent } from './ui.js';
+// Backdrop flower for the card screens (recall, reflect, wrap-up, compare): beside the card on wide screens, so it never pokes out
+// from underneath it; on narrow screens it is only a faint wash behind the card.
+export function placeAside(dim = 0.72) {
+  const W = view.W, H = view.H;
+  if (W >= 1100) {
+    const zone = (W - 640) / 2, base = Math.min(W, H * 0.9) * 0.85;
+    const S = Math.min(1.15 * zone, 0.8 * H);
+    Object.assign(scene, { cx: () => view.W - (view.W - 640) / 4, baseY: () => view.H * 0.9, scale: S / base, dim });
+  } else Object.assign(scene, { cx: () => view.W / 2, baseY: () => view.H * 0.72, scale: 0.8, dim: 0.12 });
+}
 // ---------- RECALL ----------
 let recallTimer = null, recallCb = null;
 // The recall countdown must not keep running once the user leaves the recall screen (nav.showScreen calls this).
@@ -82,6 +94,14 @@ $('#saveBtn').onclick = () => {
 };
 
 // ---------- BLOOM ----------
+// The flower stands on top of the text block, sized to the space above it (so it never runs into the heading, on phones too).
+export function fitBloom() {
+  const W = view.W, H = view.H, t = $('.bloomText').getBoundingClientRect();
+  const bottom = Math.max(H * 0.35, t.top - 14), avail = bottom - 72;
+  const base = Math.min(W, H * 0.9) * 0.85, S = Math.min(avail / 0.82, 1.25 * W);
+  scene.scale = S / base; scene.baseYv = bottom;
+}
+addEventListener('resize', () => { if (A.screen === 'bloom') fitBloom(); });
 export function flowerFor(s, density = 1) {
   return new Flower({ seed: s.seed, palette: s.palette, words: s.points.length ? s.points : [s.topic], petals: clamp(s.points.length, 5, 12), density });
 }
@@ -90,7 +110,8 @@ export function showBloom(s, kind) {
   showScreen('bloom');
   setAccent(s.palette);
   const g = Math.max(0.55, s.growth);
-  Object.assign(scene, { flower: flowerFor(s), growth: Math.min(scene.growth, g), targetGrowth: g, health: 1, bloom: 0, wilt: kind === 'revive' ? scene.wilt : 0, targetWilt: 0, cx: () => view.W / 2, baseY: () => view.H * 0.72, scale: 0.95, dim: 1 });
+  shareState.session = s;
+  Object.assign(scene, { flower: flowerFor(s), growth: Math.min(scene.growth, g), targetGrowth: g, health: 1, bloom: 0, wilt: kind === 'revive' ? scene.wilt : 0, targetWilt: 0, cx: () => view.W / 2, baseY: () => scene.baseYv, scale: 0.95, dim: 1 });
   const next = INTERVALS[Math.min(s.stage, INTERVALS.length - 1)];
   const work = s.kind === 'work';
   $('#bloomGarden').classList.toggle('hidden', work);
@@ -109,12 +130,15 @@ export function showBloom(s, kind) {
     $('#bloomSub').textContent = `You remembered ${s.lastScore}% of your points. Next revision in ${next} day${next === 1 ? '' : 's'}.`;
   }
   updateDueBadge();
+  fitBloom();
+  if (kind === 'new') maybeOfferEod();
 }
 
 // ---------- REVISE (spaced retrieval) ----------
 export function startRevise(s) {
   setAccent(s.palette);
   Object.assign(scene, { flower: flowerFor(s), growth: Math.max(0.55, s.growth), health: 1, bloom: 0, wilt: wiltOf(s), targetWilt: wiltOf(s), cx: () => view.W / 2, baseY: () => view.H * 1.25, scale: 0.9, dim: 0.35 });
+  placeAside(0.7);
   showScreen('recall');
   startRecall({
     eyebrow: 'Revision',
@@ -133,7 +157,7 @@ export function matches(point, recallWords) {
   return hit / w.length >= 0.5;
 }
 export function showCompare(s, newPts) {
-  scene.dim = 0;
+  placeAside(0.7);
   showScreen('compare');
   const rw = words(newPts.join(' '));
   $('#compareList').innerHTML = s.points.map((p, i) =>
