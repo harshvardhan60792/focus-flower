@@ -4,7 +4,7 @@ import { INTERVALS, addSession, clearLive, updateSession, wiltOf } from '../stor
 import { setFavicon, setIdleChrome } from './chrome.js';
 import { showScreen } from './nav.js';
 import { updateDueBadge } from './setup.js';
-import { A, S, scene, scoreNow, view } from './state.js';
+import { A, S, legendHook, scene, scoreNow, view } from './state.js';
 import { maybeOfferEod } from './eod.js';
 import { shareState } from './share.js';
 import { $, $$, chipGroup, clamp, esc, fmt, linesOf, mins, setAccent } from './ui.js';
@@ -98,10 +98,11 @@ $('#saveBtn').onclick = () => {
 export function fitBloom() {
   const W = view.W, H = view.H, t = $('.bloomText').getBoundingClientRect();
   const bottom = Math.max(H * 0.35, t.top - 14), avail = bottom - 72;
-  const base = Math.min(W, H * 0.9) * 0.85, S = Math.min(avail / 0.82, 1.25 * W);
+  const base = Math.min(W, H * 0.9) * 0.85, S = Math.min(avail / 0.95, 1.25 * W);   // a little smaller than the bare flower: the words sit around it
   scene.scale = S / base; scene.baseYv = bottom;
 }
 addEventListener('resize', () => { if (A.screen === 'bloom') fitBloom(); });
+legendHook.fn = () => { if (A.screen === 'bloom') fitBloom(); };
 export function flowerFor(s, density = 1) {
   return new Flower({ seed: s.seed, palette: s.palette, words: s.points.length ? s.points : [s.topic], petals: clamp(s.points.length, 5, 12), density });
 }

@@ -17,6 +17,7 @@ import './app/reminder.js';
 import { S, A, scene } from './app/state.js';
 import * as eod from './app/eod.js';
 import * as share from './app/share.js';
+import * as study from './app/study.js';
 import * as reminder from './app/reminder.js';
 import { onboardingDone, startOnboarding } from './app/onboarding.js';
 import { tick } from './app/session.js';
@@ -27,7 +28,7 @@ import { setNotifier, autoBackup } from './store.js';
 
 // Test / debug hook: only in dev builds or with ?debug in the URL.
 if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) {
-  window.__ff = { S, scene, tick, get detector() { return A.detector; }, get widget() { return A.widget; }, eod, share, reminder };
+  window.__ff = { S, scene, tick, get detector() { return A.detector; }, get widget() { return A.widget; }, eod, share, study, reminder };
 }
 setNotifier((msg) => toast(msg, 7000));      // storage problems (corrupt data, full disk) are never silent
 autoBackup();                                  // first start of the day: snapshot the data as it was

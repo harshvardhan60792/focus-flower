@@ -52,6 +52,7 @@ export function freeze(ms) { S.phaseStart += ms; if (S.phaseEnd) S.phaseEnd += m
 export const seedGrowth = (g) => 0.1 + 0.9 * g;
 
 // Session layout: the flower is the hero (~half the viewport height), centred in the space between the header and the HUD.
+export const legendHook = { fn: null };                 // set by study.js: re-fit the bloom layout when the words legend line appears or goes
 export const hudH = { v: 110 };
 export function fitSessionScene() {
   const W = view.W, H = view.H, mobile = W <= 560;

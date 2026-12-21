@@ -22,7 +22,7 @@ button, input, textarea { font: inherit; color: inherit; }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
 
-#bg { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; }
+#bg, #bgw { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; pointer-events: none; }
 #cam { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
 .top {
@@ -188,6 +188,7 @@ h2 { font-family: var(--serif); font-weight: 400; font-size: 34px; margin: 0; }
 #bloom { display: flex; align-items: flex-end; justify-content: center; }
 .bloomText { text-align: center; max-width: 560px; display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .bloomText .sub { margin: 0 auto 8px; }
+.bloomText .legend { margin: -2px auto 6px; max-width: 520px; font-size: 13px; line-height: 1.5; color: var(--muted); }
 
 /* Garden */
 #garden { max-width: 1180px; margin: 0 auto; }

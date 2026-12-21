@@ -1,16 +1,36 @@
 // Background canvas loop, the ASCII camera mirror and the big flower.
 import { video } from './session.js';
-import { A, GOOD, NEUTRAL, S, growthNow, lowPower, scene, seedGrowth, view } from './state.js';
+import { A, GOOD, legendHook, NEUTRAL, S, growthNow, lowPower, scene, seedGrowth, view } from './state.js';
 import { $, REDUCED, clamp } from './ui.js';
 // ---------- background canvas ----------
 export const bg = $('#bg');
 export const ctx = bg.getContext('2d');
 let DPR = 1;
+// The canvas covers only the box the flower can occupy, not the whole window. A software canvas is copied to the compositor on
+// every frame ("Commit" on the main thread), so its cost grows with its area: a full 1440x900 canvas for a flower ~500 px wide wasted ~2/3 of it.
+// The particles are drawn at a lower internal resolution (LOWRES) and smoothed up by the browser: that makes each square a soft glowing dot
+// and cuts the pixels to raster / copy by ~60%. The words get their own full-resolution canvas on top, so text stays sharp.
+const LOWRES = 0.5;
+export const wbg = document.createElement('canvas');
+wbg.id = 'bgw'; wbg.setAttribute('aria-hidden', 'true'); wbg.style.display = 'none';
+bg.after(wbg);
+export const wctx = wbg.getContext('2d');
+let box = { x: 0, y: 0, w: 0, h: 0 };
+function applyBox(x, y, w, h) {
+  if (Math.abs(x - box.x) <= 1 && Math.abs(y - box.y) <= 1 && Math.abs(w - box.w) <= 1 && Math.abs(h - box.h) <= 1) return;
+  box = { x, y, w, h };
+  const k = Math.min(DPR, 1) * LOWRES;
+  for (const c of [bg, wbg]) Object.assign(c.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px', right: 'auto', bottom: 'auto' });
+  bg.width = Math.max(1, Math.round(w * k)); bg.height = Math.max(1, Math.round(h * k));
+  ctx.setTransform(k, 0, 0, k, -x * k, -y * k);               // drawing code keeps using window coordinates
+  wbg.width = Math.max(1, Math.round(w * DPR)); wbg.height = Math.max(1, Math.round(h * DPR));
+  wctx.setTransform(DPR, 0, 0, DPR, -x * DPR, -y * DPR);
+}
 export function resize() {
-  DPR = Math.min(2, window.devicePixelRatio || 1);
+  DPR = Math.min(1.5, window.devicePixelRatio || 1);
   view.W = innerWidth; view.H = innerHeight;
-  bg.width = view.W * DPR; bg.height = view.H * DPR;
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  box = { x: 0, y: 0, w: 0, h: 0 };
+  applyBox(0, 0, view.W, view.H);
 }
 addEventListener('resize', resize);
 resize();
@@ -57,6 +77,18 @@ export function drawMirror() {
   }
 }
 
+// Words that did not fit on a petal (or that you could not read yet) are listed under the flower on the bloom screen.
+let legendKey = '', wordsShown = false;
+function showLegend(words) {
+  const key = (words || []).join('\u0001');
+  if (key === legendKey) return;
+  legendKey = key;
+  const el = $('#bloomLegend'); if (!el) return;
+  el.textContent = key ? words.join('  ·  ') : '';
+  el.classList.toggle('hidden', !key);
+  legendHook.fn?.();
+}
+
 // ---------- main loop (drawing only; session logic runs in tick()) ----------
 // Budget: ~30 fps visible (15 in low power / reduced motion), ~5 fps while the pop-out A.widget is open
 // (you're not looking at this page), nothing when hidden, and nothing but the cached backdrop on data screens.
@@ -92,16 +124,27 @@ function frame(now) {
   }
   scene.wilt += (scene.targetWilt - scene.wilt) * Math.min(1, dt * 1.2);
 
-  ctx.clearRect(0, 0, view.W, view.H);                                // backdrop is plain CSS now: no full-screen image blit per frame
-
   if (scene.dim > 0.01) {
+    const cx = scene.cx(), baseY = scene.baseY();
+    const sc = inSession ? scene.scale * (1 + 0.3 * (1 - clamp(seedGrowth(scene.growth) / 0.5))) : scene.scale;
+    const SS = Math.min(view.W, view.H * 0.9) * 0.85 * scene.scale;                      // the flower's size at full growth here
+    const wide = A.screen === 'bloom' ? 1.05 : 0.62, tall = A.screen === 'bloom' ? 1.2 : 0.98;   // the bloom screen also has words around it
+    const x0 = Math.max(0, Math.floor(cx - wide * SS)), x1 = Math.min(view.W, Math.ceil(cx + wide * SS));
+    const y0 = Math.max(0, Math.floor(baseY - tall * SS)), y1 = Math.min(view.H, Math.ceil(baseY + 0.04 * SS));
+    applyBox(x0, y0, Math.max(2, x1 - x0), Math.max(2, y1 - y0));
+    ctx.clearRect(0, 0, view.W, view.H);                              // (the transform maps window coordinates onto the box)
+    const showWords = A.screen === 'bloom' && scene.flower.words.length > 0 && scene.bloom > 0;
+    if (showWords !== wordsShown) { wordsShown = showWords; wbg.style.display = showWords ? '' : 'none'; }
+    if (showWords) { wctx.clearRect(0, 0, view.W, view.H); wctx.globalAlpha = scene.dim; }
     ctx.globalAlpha = scene.dim;
     scene.flower.draw(ctx, view.W, view.H, t, {
       growth: inSession ? seedGrowth(scene.growth) : scene.growth, health: scene.health, bloomWords: scene.bloom, wilt: scene.wilt,
-      scale: inSession ? scene.scale * (1 + 0.3 * (1 - clamp(seedGrowth(scene.growth) / 0.5))) : scene.scale, cx: scene.cx(), baseY: scene.baseY(), spin: !REDUCED, twinkle: !REDUCED,
+      scale: sc, cx, baseY, spin: !REDUCED, twinkle: !REDUCED, textCtx: showWords ? wctx : null,
+      bounds: { x0: box.x + 6, y0: Math.max(box.y, 64) + 4, x1: box.x + box.w - 6, y1: Math.min(box.y + box.h, baseY) - 4 },
     });
     ctx.globalAlpha = 1;
-  }
+    if (A.screen === 'bloom') showLegend(scene.flower.hidden);
+  } else ctx.clearRect(0, 0, view.W, view.H);
 
   // garden mini flowers
   if (A.screen === 'garden') {
@@ -112,7 +155,7 @@ function frame(now) {
       const cc = c.getContext('2d');
       cc.clearRect(0, 0, c.width, c.height);
       cc.globalAlpha = g.alpha ?? 1;
-      g.f.draw(cc, c.width, c.height, t + g.s.seed, { growth: Math.max(0.55, g.s.growth), health: 1, wilt: g.wilt, scale: g.ghost ? 1.2 : 1.45, baseY: c.height * 1.02, spin: !REDUCED, twinkle: !REDUCED });
+      g.f.draw(cc, c.width, c.height, t + g.s.seed, { bloom: false, growth: Math.max(0.55, g.s.growth), health: 1, wilt: g.wilt, scale: g.ghost ? 1.2 : 1.45, baseY: c.height * 1.02, spin: !REDUCED, twinkle: !REDUCED });
       cc.globalAlpha = 1;
     }
   }
