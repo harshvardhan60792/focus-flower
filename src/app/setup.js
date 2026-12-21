@@ -1,0 +1,170 @@
+// Home screen: Study / Work setup forms.
+import { Flower } from '../flower.js';
+import { dueAt, pendingNextStep, saveSettings, studySessions, updateSession, workSessions, workSuggestions } from '../store.js';
+import { setIdleChrome } from './chrome.js';
+import { showResumeCard, startSession, startWorkSession } from './session.js';
+import { HOME_WORDS, scene, settings, view } from './state.js';
+import { $, $$, DAY, chipGroup, esc, isMobile, setAccent } from './ui.js';
+// ---------- HOME ----------
+export const typeChips = chipGroup('type', settings.type);
+export const modeChips = chipGroup('mode', settings.mode, updateModeHint);
+export function updateModeHint(v = modeChips.get()) {
+  $('#pomoOpts').classList.toggle('hidden', v !== 'pomodoro');
+  $('#modeHint').textContent = v === 'pomodoro'
+    ? 'Fixed blocks with short breaks. Good for revision and when it\'s hard to start.'
+    : 'Study until your focus or energy drops, then rest for about a fifth of that time. Good for coding and deep work. The webcam tells you when you look tired.';
+}
+export function showHome() {
+  setAccent(0);
+  applyAppMode();
+  Object.assign(scene, {
+    flower: scene.homeFlower || (scene.homeFlower = new Flower({ seed: 7, palette: 0, words: HOME_WORDS.study, petals: 7 })),
+    growth: 1, health: 1, bloom: 1, wilt: 0, targetWilt: 0, cx: () => (view.W > 860 ? view.W * 0.3 : view.W / 2), baseY: () => view.H * 1.02, scale: isMobile() ? 0.6 : 0.78, dim: isMobile() ? 0.4 : 0.75,
+  });
+  const topics = [...new Set(studySessions().map((s) => s.topic))];
+  $('#topics').innerHTML = topics.map((t) => `<option value="${esc(t)}">`).join('');
+  for (const k of ['focusMin', 'breakMin', 'rounds']) $('#' + k).value = settings[k];
+  for (const k of ['useCam', 'usePhone', 'eyeBreak', 'nudgeSound', 'lowPower']) $('#' + k).checked = settings[k];
+  if (!$('#topic').value) $('#topic').value = settings.lastTopic || '';
+  if (!$('#goal').value) $('#goal').value = settings.lastGoal || '';
+  const q = $('#quickStudy');
+  q.classList.toggle('hidden', !settings.lastTopic);
+  q.textContent = `↻ Start again: ${settings.lastTopic}`;
+  q.setAttribute('aria-label', `Start again: ${settings.lastTopic}`);
+  updateModeHint();
+  updateDueBadge();
+  showResumeCard();
+  setIdleChrome();
+}
+export function updateDueBadge() {
+  const n = studySessions().filter((s) => dueAt(s) <= Date.now()).length;
+  const b = $('#dueBadge');
+  b.textContent = n; b.classList.toggle('hidden', !n);
+}
+
+$('#setup').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const topic = $('#topic').value.trim() || 'Study', goal = $('#goal').value.trim();
+  Object.assign(settings, {
+    type: typeChips.get(), mode: modeChips.get(),
+    focusMin: +$('#focusMin').value || 25, breakMin: +$('#breakMin').value || 5, rounds: +$('#rounds').value || 1,
+    useCam: $('#useCam').checked, usePhone: $('#usePhone').checked, eyeBreak: $('#eyeBreak').checked, nudgeSound: $('#nudgeSound').checked,
+    lowPower: $('#lowPower').checked, lastTopic: topic, lastGoal: goal,
+  });
+  saveSettings(settings);
+  startSession(topic, goal);
+});
+// One click: same topic, goal and settings as last time
+$('#quickStudy').onclick = () => {
+  if (!settings.lastTopic) return;
+  $('#topic').value = settings.lastTopic; $('#goal').value = settings.lastGoal || '';
+  $('#setup').requestSubmit();
+};
+
+
+// ----- Study | Work switch + Work setup -----
+export const isWork = () => settings.appMode === 'work';
+$('#modeSwitch').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  settings.appMode = b.dataset.v; saveSettings(settings); applyAppMode();
+});
+$('#modeSwitch').addEventListener('keydown', (e) => {       // arrow keys move between tabs
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  settings.appMode = settings.appMode === 'study' ? 'work' : 'study'; saveSettings(settings); applyAppMode();
+  $(settings.appMode === 'work' ? '#tabWork' : '#tabStudy').focus();
+});
+export const wModeChips = chipGroup('wmode', settings.work.timer, () => updateWorkModeHint());
+export function updateWorkModeHint(v = wModeChips.get()) {
+  $('#wPomoOpts').classList.toggle('hidden', v !== 'pomodoro');
+  $('#wModeHint').textContent = {
+    open: 'Counts up. No breaks forced; you get a gentle suggestion every ~75 minutes or when you look tired.',
+    flowtime: 'Work as long as it flows; a break is suggested when you tire or after ~75 minutes.',
+    pomodoro: 'Fixed blocks with breaks. Good for admin and tasks you keep putting off.',
+  }[v];
+}
+export function applyAppMode() {
+  const work = isWork();
+  $$('#modeSwitch button').forEach((b) => { const on = b.dataset.v === settings.appMode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
+  $('#setup').classList.toggle('hidden', work);
+  $('#setupWork').classList.toggle('hidden', !work);
+  $('#heroTitle').innerHTML = work ? 'Do the work.<br />Let it <em>run quietly</em>.' : 'Grow a flower<br />from what you <em>remember</em>.';
+  $('#heroSub').textContent = work
+    ? 'A background-friendly work timer. It only notices when you leave your desk, steps aside for meetings, logs interruptions, and turns what you finished into a flower.'
+    : 'A study timer that notices when you drift, suggests breaks when you\'re tired, and turns the points you recall into petals.';
+  document.body.dataset.mode = work ? 'work' : 'study';
+  if (scene.homeFlower) scene.homeFlower.words = HOME_WORDS[work ? 'work' : 'study'];
+  if (work) showWorkSetup();
+}
+
+let wTasks = [];                                     // task texts for the session being set up
+export function renderWTasks() {
+  $('#wTaskList').innerHTML = wTasks.map((t, i) =>
+    `<li><span>${esc(t)}</span><button type="button" data-a="up" data-i="${i}" title="Move up" aria-label="Move task up">↑</button>` +
+    `<button type="button" data-a="down" data-i="${i}" title="Move down" aria-label="Move task down">↓</button>` +
+    `<button type="button" data-a="del" data-i="${i}" title="Remove" aria-label="Remove task">✕</button></li>`).join('');
+  const sug = workSuggestions().filter((t) => !wTasks.some((x) => x.toLowerCase() === t.toLowerCase()));
+  $('#wSuggest').innerHTML = sug.map((t) => `<button type="button" data-t="${esc(t)}" title="Unfinished from an earlier session">${esc(t)}</button>`).join('');
+}
+export function addWTask(text) {
+  text = (text || '').trim();
+  if (!text || wTasks.some((x) => x.toLowerCase() === text.toLowerCase())) return;
+  wTasks.push(text); renderWTasks();
+}
+$('#wTaskAdd').onclick = () => { addWTask($('#wTaskIn').value); $('#wTaskIn').value = ''; $('#wTaskIn').focus(); };
+$('#wTaskIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#wTaskAdd').click(); } });
+$('#wTaskList').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const i = +b.dataset.i;
+  if (b.dataset.a === 'del') wTasks.splice(i, 1);
+  else if (b.dataset.a === 'up' && i > 0) [wTasks[i - 1], wTasks[i]] = [wTasks[i], wTasks[i - 1]];
+  else if (b.dataset.a === 'down' && i < wTasks.length - 1) [wTasks[i + 1], wTasks[i]] = [wTasks[i], wTasks[i + 1]];
+  renderWTasks();
+});
+$('#wSuggest').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) addWTask(b.dataset.t); });
+
+export function showWorkSetup() {
+  const w = settings.work;
+  wModeChips.set(w.timer); updateWorkModeHint(w.timer);
+  $('#wFocusMin').value = w.focusMin; $('#wBreakMin').value = w.breakMin; $('#wRounds').value = w.rounds;
+  $('#wUseCam').checked = w.useCam; $('#wUsePhone').checked = w.usePhone; $('#wSingle').checked = w.single;
+  $('#wEye').checked = w.eyeBreak; $('#wSound').checked = w.nudgeSound; $('#wAway').value = w.awaySec; $('#wLow').checked = settings.lowPower;
+  if (!$('#wIntent').value) $('#wIntent').value = w.lastIntent || '';
+  const qw = $('#quickWork');
+  qw.classList.toggle('hidden', !w.lastIntent);
+  qw.textContent = `↻ Start again: ${w.lastIntent}`;
+  qw.setAttribute('aria-label', `Start again: ${w.lastIntent}`);
+  $('#wIntents').innerHTML = [...new Set(workSessions().map((s) => s.topic))].map((t) => `<option value="${esc(t)}">`).join('');
+  renderWTasks();
+  const ns = pendingNextStep(), card = $('#nextStepCard');
+  if (ns) {
+    const ago = Math.max(0, Math.round((Date.now() - ns.date) / DAY));
+    card.innerHTML = `<span><b>Where you left off</b> · ${esc(ns.topic)} · ${ago ? ago + ' day' + (ago === 1 ? '' : 's') + ' ago' : 'earlier today'}</span>
+      <span>➜ ${esc(ns.nextStep)}</span>
+      <div class="row"><button type="button" class="ghost" id="nsAdd">Add as task</button><button type="button" class="ghost" id="nsOk">Got it</button></div>`;
+    card.classList.remove('hidden');
+    $('#nsAdd').onclick = () => { addWTask(ns.nextStep); updateSession(ns.id, (x) => { x.nextSeen = true; }); card.classList.add('hidden'); };
+    $('#nsOk').onclick = () => { updateSession(ns.id, (x) => { x.nextSeen = true; }); card.classList.add('hidden'); };
+  } else card.classList.add('hidden');
+}
+
+$('#setupWork').addEventListener('submit', (e) => {
+  e.preventDefault();
+  addWTask($('#wTaskIn').value); $('#wTaskIn').value = '';
+  Object.assign(settings.work, {
+    timer: wModeChips.get(), focusMin: +$('#wFocusMin').value || 50, breakMin: +$('#wBreakMin').value || 10, rounds: +$('#wRounds').value || 4,
+    useCam: $('#wUseCam').checked, usePhone: $('#wUsePhone').checked, single: $('#wSingle').checked,
+    eyeBreak: $('#wEye').checked, nudgeSound: $('#wSound').checked, awaySec: +$('#wAway').value || 30,
+  });
+  const intent = $('#wIntent').value.trim() || 'Work';
+  settings.lowPower = $('#wLow').checked;
+  settings.work.lastIntent = intent;
+  saveSettings(settings);
+  const ns = pendingNextStep(); if (ns) updateSession(ns.id, (x) => { x.nextSeen = true; });   // you've seen the reminder
+  startWorkSession(intent, wTasks.splice(0));
+});
+$('#quickWork').onclick = () => {
+  const w = settings.work; if (!w.lastIntent) return;
+  $('#wIntent').value = w.lastIntent;
+  $('#setupWork').requestSubmit();
+};
+

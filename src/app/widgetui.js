@@ -1,0 +1,72 @@
+// Pop-out (Document Picture-in-Picture) widget wiring.
+import { openWidget, widgetSupported } from '../widget.js';
+import { startBreak } from './breaks.js';
+import { notify, offName } from './chrome.js';
+import { endSession, logInterruption, persist, setAway, setMeeting, togglePause } from './session.js';
+import { A, GOOD, NEUTRAL, S, STATUS_TEXT, clockText, currentTask, detectGap, growthNow, lowPower, scoreNow, seedGrowth, statusKey, tasksDone } from './state.js';
+import { goalSec, todayFocused } from './today.js';
+import { $, REDUCED, clamp, toast } from './ui.js';
+import { completeTask } from './work.js';
+// ----- pop-out A.widget (Document Picture-in-Picture) -----
+export const widgetActions = {
+  togglePause,
+  takeBreak: () => startBreak(),
+  completeTask, toggleMeeting: () => setMeeting(), toggleAway: () => setAway(), interrupt: () => logInterruption(),
+  finish: () => {
+    const work = S.kind === 'work';
+    endSession();
+    window.focus();                                          // may be ignored by the browser
+    notify(work ? 'Open Focus Flower to wrap up' : 'Open Focus Flower to recall', work ? 'Your work session is finished. Log what you got done.' : 'Your session is finished. Write down what you remember.', 'finish', true);
+  },
+};
+export function widgetModel() {
+  if (!S.active) return null;
+  const brk = S.phase === 'break';
+  const k = statusKey();
+  const work = S.kind === 'work';
+  const t = work ? currentTask() : null;
+  return {
+    work: work ? { task: t ? t.text : S.tasks.length ? 'All tasks done 🎉' : 'No task set', canDone: !!t, done: tasksDone(), total: S.tasks.length, ints: S.interruptions.length, meeting: !!S.meeting && S.offKind === 'meeting' } : null,
+    away: !!S.meeting && S.offKind === 'lunch', offBusy: !!S.meeting, reduced: REDUCED,
+    goal: { done: todayFocused(), target: goalSec() },
+    phaseLabel: brk ? 'Break' : S.meeting ? offName() : (S.mode === 'pomodoro' ? 'Focus' : work && S.mode === 'open' ? 'Open' : 'Flow'), isBreak: brk,
+    clock: clockText(), state: k, statusText: STATUS_TEXT[k] || k, paused: S.paused,
+    score: scoreNow(), grown: Math.round(clamp(S.focused / S.target) * 100),
+    seed: S.seed, palette: S.palette, growth: seedGrowth(growthNow()),
+    healthy: S.paused || brk || GOOD.has(S.state) || NEUTRAL.has(S.state),
+  };
+}
+export function initWidgetUi() {
+  const ok = widgetSupported();
+  $('#popBtn').classList.toggle('hidden', !ok);
+  const tip = $('#widgetTip');
+  tip.classList.toggle('hidden', ok);
+  tip.textContent = ok ? '' : 'The always-on-top widget needs Chrome or Edge 116+. The tab title and icon still show your timer.';
+  tip.title = tip.textContent;
+  $('#popBtn').textContent = '🗗 Pop-out widget (W)';
+}
+export async function toggleWidget() {
+  if (A.widget) { closeWidget(); return; }
+  if (!widgetSupported() || !S.active) return;
+  try {
+    A.widget = await openWidget({ model: widgetModel, actions: widgetActions, onClose: () => { A.widget = null; syncWidgetUi(); } });
+    syncWidgetUi();
+  } catch (e) { toast('Could not open the widget: ' + e.message); }
+}
+export function closeWidget() { const w = A.widget; A.widget = null; w?.close(); syncWidgetUi(); }
+export function syncWidgetUi() {
+  $('#popBtn').textContent = A.widget ? '🗗 Close widget' : '🗗 Pop-out widget (W)';
+  if (A.widget) $('#widgetTip').classList.add('hidden');
+}
+$('#popBtn').onclick = toggleWidget;
+// First time the user switches away: leave a hint (opening needs a click, so we can't auto-open).
+document.addEventListener('visibilitychange', () => {
+  A.detector?.setMinGap(detectGap()); A.detector?.setLowPower(lowPower());
+  if (document.hidden) { persist(); if (S.active) S.hiddenOnce = true; return; }
+  if (S.active && S.hiddenOnce && !S.tipShown && widgetSupported() && !A.widget) {
+    S.tipShown = true;
+    const tip = $('#widgetTip');
+    tip.textContent = 'Tip: pop out the widget to keep it on top while you work (press W).';
+    tip.classList.remove('hidden');
+  }
+});

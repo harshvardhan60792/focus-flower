@@ -1,0 +1,67 @@
+// Shared state: settings, the live session object S, app singletons A, the background-flower scene, and numbers derived from them.
+import { Flower } from '../flower.js';
+import { loadSettings } from '../store.js';
+import { clamp, fmt } from './ui.js';
+export const WORK_DEFAULTS = { timer: 'open', focusMin: 50, breakMin: 10, rounds: 4, useCam: true, usePhone: false, single: false, awaySec: 30, eyeBreak: false, nudgeSound: false };
+export const settings = { appMode: 'study', type: 'screen', mode: 'pomodoro', focusMin: 25, breakMin: 5, rounds: 2, useCam: true, usePhone: true, eyeBreak: true, nudgeSound: true, lowPower: false, lastTopic: '', lastGoal: '', ...loadSettings() };
+settings.work = { ...WORK_DEFAULTS, lastIntent: '', lastTasks: [], ...(settings.work || {}) };
+settings.goals = { work: 4, study: 2, ...(settings.goals || {}) };       // daily focus goals, hours
+export const lowPower = () => !!settings.lowPower;
+
+// What the background shows
+export const HOME_WORDS = {
+  study: ['recall', 'focus', 'space it out', 'test yourself', 'rest', 'breathe', 'grow'],
+  work: ['ship it', 'deep work', 'one thing', 'done', 'flow', 'less noise', 'next step'],
+};
+export const scene = {
+  flower: new Flower({ seed: 7, palette: 0, words: HOME_WORDS.study, petals: 7 }),
+  growth: 1, health: 1, bloom: 1, wilt: 0, targetWilt: 0, cx: () => view.W * 0.32, baseY: () => view.H * 0.95, scale: 1.0, dim: 0.55,
+};
+export const FLOWER_SCREENS = new Set(['home', 'session', 'bloom', 'recall', 'reflect', 'wrapup']);   // others hide the big flower
+
+export const S = { active: false };
+// Cross-module singletons that get reassigned (screen name, camera detector, pop-out widget, garden mini flowers) and canvas size
+export const A = { screen: 'home', detector: null, widget: null, gardenFlowers: [] };
+export const view = { W: 0, H: 0 };
+
+export const STATUS_TEXT = {
+  focused: 'Focused', away: 'Away from desk', phone: 'Phone in hand', lookingAway: 'Looking away',
+  sleepy: 'Eyes closing', calibrating: 'Calibrating: look at your screen', off: 'Camera off: honour mode', paused: 'Paused',
+  unknown: 'Camera not responding', camBusy: 'Camera busy / in a meeting', break: 'On a break',
+  meeting: 'In a meeting (not flagged)', interrupted: 'Interrupted (not counted)', lunch: 'Away / lunch (not counted)',
+};
+export const NUDGES = {
+  away: 'Your flower is waiting for you 🌱',
+  phone: 'Phone spotted. Put it face down and out of reach. The flower pauses until you\'re back.',
+  lookingAway: 'Drifting? Pick the next small step and start it now.',
+  sleepy: 'Your eyes are closing. A short break will help more than pushing through.',
+};
+export const GOOD = new Set(['focused', 'off']);                       // counts as focused
+// neither focused nor distracted. 'meeting' / 'interrupted' (Work) hold the flower still instead of greying it.
+export const NEUTRAL = new Set(['calibrating', 'unknown', 'camBusy', 'meeting', 'interrupted', 'lunch']);
+export const DISTRACTED = new Set(['away', 'phone', 'lookingAway', 'sleepy']);
+
+export const distTotal = () => Object.values(S.dist).reduce((a, b) => a + b, 0);
+// flower growth 0..1: focus time (Work: plus a nudge for every finished task)
+export const growthNow = () => clamp(S.focused / S.target + (S.kind === 'work' ? 0.08 * tasksDone() : 0));
+export const scoreNow = () => { const d = S.focused + distTotal(); return d < 1 ? 100 : Math.round((S.focused / d) * 100); };
+// Shift phase timers forward (used while paused or during an eye break so they don't run down).
+export function freeze(ms) { S.phaseStart += ms; if (S.phaseEnd) S.phaseEnd += ms; }
+
+export const seedGrowth = (g) => 0.1 + 0.9 * g;
+
+export const isWorkS = () => S.active && S.kind === 'work';
+export const currentTask = () => S.tasks?.find((t) => !t.done);
+export const tasksDone = () => (S.tasks || []).filter((t) => t.done).length;
+
+export const detectGap = () => (lowPower() ? 500 : document.hidden ? 450 : 220);   // ms between detection runs: ~4.5 Hz, 2 Hz low power / hidden
+export const statusKey = () => (S.paused ? 'paused' : S.phase === 'break' ? 'break' : S.state);
+export function clockText() {
+  const now = S.lastTick;
+  if (S.phase === 'break' || S.phaseEnd) return fmt(Math.ceil((S.phaseEnd - now) / 1000));
+  return fmt(Math.floor((now - S.phaseStart) / 1000));
+}
+
+export function closeEvent() {
+  if (S.cur) { S.events.push(S.cur); S.cur = null; }
+}
