@@ -185,6 +185,69 @@ async function awayFlow() {
   await browser.close();
 }
 
+
+const D = 86400e3;
+const studySeed = (id, topic, ago = 0, extra = {}) => ({ id, topic, goal: '', date: Date.now() - ago * D, start: Date.now() - ago * D - 1800e3, end: Date.now() - ago * D, type: 'screen', mode: 'pomodoro', focused: 1500, total: 1600, score: 88, distractions: {}, events: 1, fatiguePeak: 0.3, points: ['TCP handshake', 'UDP is connectionless'], goalMet: 'yes', nextTime: '', palette: 1, seed: 11, growth: 0.9, stage: 0, lastReview: null, reviews: [], ...extra });
+const toastText = (page) => page.evaluate(() => { const t = document.querySelector('#toast'); return t.classList.contains('hidden') ? '' : t.textContent; });
+
+async function dataFlow() {
+  section = 'data';
+  const { browser, ctx, page, errs } = await launch(FACE);
+  const KEY = 'focusflower.sessions.v1';
+  // 1) corrupt JSON is backed up, announced, and not silently overwritten
+  await page.goto(URL); await page.evaluate(() => { localStorage.setItem('focusflower.sessions.v1', '{"broken": [1,2'); });
+  await page.reload(); await sleep(900);
+  check('corrupt data: toast shown', /could not be read/i.test(await toastText(page)), await toastText(page));
+  const keys = await page.evaluate(() => Object.keys(localStorage));
+  const cor = keys.filter((k) => k.startsWith('focusflower.sessions.v1.corrupt.'));
+  check('corrupt data: raw copy kept', cor.length === 1 && (await page.evaluate((k) => localStorage.getItem(k), cor[0])) === '{"broken": [1,2', cor.join());
+  check('corrupt data: app still works (home)', (await screenOf(page)) === 'home');
+  // 2) automatic daily backup + restore
+  await page.evaluate((s) => { localStorage.setItem('focusflower.sessions.v1', JSON.stringify(s)); localStorage.removeItem('focusflower.autobackup.v1'); }, [studySeed('a1', 'Alpha', 3), studySeed('a2', 'Beta', 1)]);
+  await page.reload(); await sleep(900);
+  const ab = await page.evaluate(() => JSON.parse(localStorage.getItem('focusflower.autobackup.v1') || '{}'));
+  check('auto backup written on start', Object.keys(ab).length === 1 && JSON.parse(Object.values(ab)[0]).length === 2, JSON.stringify(Object.keys(ab)));
+  await page.evaluate(() => { localStorage.setItem('focusflower.sessions.v1', '[]'); });
+  await page.click('.top [data-go=garden]'); await sleep(700);
+  check('garden empty after data loss', (await page.locator('.bed').count()) === 0);
+  check('restore row visible', await visible(page, '#restoreRow'));
+  await page.click('#restoreBtn'); await sleep(700);
+  check('restored 2 flowers', (await page.locator('.bed').count()) === 2, String(await page.locator('.bed').count()));
+  // 3) quota error is reported, not swallowed
+  await page.evaluate(() => { const real = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === 'focusflower.sessions.v1') { const e = new Error('full'); e.name = 'QuotaExceededError'; throw e; } return real.call(this, k, v); }; });
+  await page.evaluate(() => { document.querySelector('#toast').classList.add('hidden'); });
+  await page.click('.bed .del >> nth=0'); await sleep(500);
+  check('quota exceeded: toast shown', /storage is full/i.test(await toastText(page)), await toastText(page));
+  // 4) weekly export reminder
+  await ctx.addInitScript(() => {});
+  const p2 = await ctx.newPage();
+  await p2.goto(URL); await p2.evaluate(() => { localStorage.setItem('ff.firstSeen', String(Date.now() - 9 * 86400e3)); localStorage.removeItem('ff.lastExport'); localStorage.removeItem('ff.exportSnooze'); });
+  await p2.reload(); await sleep(900);
+  check('export reminder shown after 7+ days', await visible(p2, '#backupCard'));
+  await p2.click('#bkLater'); await sleep(200);
+  check('reminder dismissed + snoozed', !(await visible(p2, '#backupCard')) && !!(await p2.evaluate(() => localStorage.getItem('ff.exportSnooze'))));
+  await p2.reload(); await sleep(800);
+  check('reminder stays away while snoozed', !(await visible(p2, '#backupCard')));
+  await p2.evaluate(() => { localStorage.removeItem('ff.exportSnooze'); });
+  await p2.reload(); await sleep(800);
+  const [dl] = await Promise.all([p2.waitForEvent('download'), p2.click('#bkNow')]);
+  check('export from reminder downloads json', /\.json$/.test(dl.suggestedFilename()));
+  check('export clears the reminder', !(await visible(p2, '#backupCard')) && !!(await p2.evaluate(() => localStorage.getItem('ff.lastExport'))));
+  // 5) short durations are shown in seconds, start~=end shows a duration
+  const st = new Date(); st.setHours(12, 0, 0, 0);
+  await p2.evaluate((st) => { localStorage.setItem('focusflower.sessions.v1', JSON.stringify([{ id: 'w1', kind: 'work', topic: 'Tiny', date: st, end: st + 40000, type: 'work', mode: 'open', focused: 25, total: 40, meeting: 30, away: 0, score: 100, tasks: [], interruptions: [], notes: '', nextStep: '', points: ['x'], palette: 0, seed: 3, growth: 0.6, stage: 0, reviews: [] }])); }, st.getTime());
+  await p2.reload(); await sleep(600);
+  await p2.click('.top [data-go=today]'); await sleep(700);
+  const tl = await p2.innerText('#timeline');
+  check('timeline: 20s-style duration instead of 12:00-12:00', /12:00 · 40s/.test(tl) && !/12:00\s*–\s*12:00/.test(tl), tl.replace(/\n/g, ' | '));
+  check('timeline: seconds for focus + meeting', /focused 25s/.test(tl) && /meetings 30s/.test(tl), tl.replace(/\n/g, ' | '));
+  check('today stats show seconds', /25s/.test(await p2.innerText('#todayStats')), await p2.innerText('#todayStats'));
+  const bar = await p2.evaluate(() => [...document.querySelectorAll('#weekChart .bar b')].map((b) => b.textContent).join(','));
+  check('chart label for 25 s', /25s/.test(bar), bar);
+  check('no page errors', errs.length === 0, errs.join(' | '));
+  await browser.close();
+}
+
 async function offlineFlow() {
   section = 'offline';
   const { browser, ctx, page, errs } = await launch(FACE);
@@ -212,10 +275,10 @@ async function offlineFlow() {
 
 (async () => {
   const only = process.argv[2];
-  const flows = { study: studyFlow, work: workFlow, resume: resumeFlow, gap: gapFlow, away: awayFlow, ...(process.env.OFFLINE ? { offline: offlineFlow } : {}) };
+  const flows = { study: studyFlow, work: workFlow, resume: resumeFlow, gap: gapFlow, away: awayFlow, data: dataFlow, ...(process.env.OFFLINE ? { offline: offlineFlow } : {}) };
   for (const [k, fn] of Object.entries(flows)) {
     if (only && only !== k) continue;
-    try { await fn(); } catch (e) { fails.push(`${k}: threw ${e.message}`); console.log(` FAIL ${k} threw`, e.message); }
+    try { await fn(); } catch (e) { fails.push(`${k}: threw ${e.message}`); console.log(` FAIL ${k} threw`, e.stack.split('\n').slice(0, 4).join(' | ')); }
   }
   console.log(fails.length ? `\n${fails.length} FAILED:\n- ` + fails.join('\n- ') : '\nALL PASSED');
   process.exit(fails.length ? 1 : 0);

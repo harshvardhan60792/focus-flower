@@ -8,8 +8,10 @@ and grows a particle flower whose petals are the points you recall at the end.
 2. In this folder: `npm start` (installs, then opens http://localhost:5173).
 3. Allow the camera when the browser asks. Look at the screen for 3 seconds while it calibrates.
 
-Needs internet the first time it loads the two AI models (face + phone). Nothing is uploaded:
-all video is processed in the browser and never saved. Your sessions are stored in this browser only;
+The two AI models (face + phone) are downloaded **once at install** (`npm install` runs `scripts/fetch-models.mjs` into `public/models/`) and served by the app itself, so at run time nothing is requested from other servers.
+The production build is an installable, **offline-capable PWA** (`npm run build && npm run preview`): after the first load the app, wasm and models work with no network.
+(If the models could not be downloaded at install, the app falls back to Google's storage URLs; run `node scripts/fetch-models.mjs` to fetch them later.)
+Nothing is uploaded: all video is processed in the browser and never saved; MediaPipe's built-in usage telemetry is blocked. Your sessions are stored in this browser only;
 use **Garden → Export backup** to keep a copy.
 
 ## How a session works
@@ -48,13 +50,25 @@ Built to run in the background all day while you code, write, email and attend m
 - **Today:** timeline, daily totals, 7-day chart, *Copy as Markdown*, *Export CSV*, and a Yesterday / Today / Blockers standup draft. Work flowers live here and never wilt; the Garden is for study only.
 - Yawn detection (both modes) ignores talking/eating: it needs a long open mouth (>2.5 s, or >1.5 s with narrowed eyes) and no rapid open/close.
 
+## Data safety
+- Unreadable saved data is never silently overwritten: the raw text is kept as `focusflower.sessions.v1.corrupt.<time>` and you get a toast.
+- Failed saves (e.g. storage full) show a toast. A copy of your sessions is kept automatically once a day (last 3 days): **Garden → Restore from automatic backup**.
+- Home reminds you once a week to export a backup (dismissable). CSV export includes a UTF-8 BOM so Excel shows accents correctly.
+- Streak: a day counts only with at least 5 focused minutes (study + work combined). Durations under a minute show seconds.
+
+## Tests
+- `node tests/unit.mjs`: pure functions (durations, streak).
+- `BASE_URL=http://localhost:5182 npm run e2e`: Playwright regression (study / work / resume / gap / away / data safety; `OFFLINE=1` against `vite preview` adds the offline test). Uses a fake webcam clip (`FACE_Y4M`, `EMPTY_Y4M`, or `CLIP_DIR`). Open the app with `?debug` to get `window.__ff` (always on in dev).
+
 ## Files
+- `src/main.js`: bootstrap only; the app lives in `src/app/` (`state` shared state + settings, `session` timer engine, `setup` home forms, `study` recall / reflect / bloom / revise, `work` tasks + wrap-up, `today`, `garden`, `render` canvas loop + mirror, `ui` helpers, `chrome` title / favicon / notifications, `breaks`, `gap`, `widgetui`, `backup`, `nav`)
+- `vite.config.js` + `sw/sw.template.js`: build step that writes `dist/sw.js` with the precache list
+- `scripts/`: `copy-wasm`, `fetch-models`, `make-icons` (draws the PNG icons, no dependencies)
 - `src/worklog.js`: work-log maths, Markdown, CSV, standup text
 - `src/ticker.worker.js`, `src/widget.js`: background ticker and the pop-out widget
 - `src/detector.js`: webcam focus detection state machine (main thread)
 - `src/vision.worker.js`, `src/vision-shared.js`: face landmarks + phone model in a Web Worker (falls back to the main thread if workers / `createImageBitmap` are missing)
 - `src/flower.js`: the particle flower
-- `src/main.js`: screens, timer, recall, garden
 - `src/store.js`: saving and spaced-repetition schedule
 - `src/audio.js`: pink noise and chimes
 

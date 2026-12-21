@@ -109,7 +109,7 @@ export async function openWidget({ model, actions, onClose }) {
   if (typeof pip.ResizeObserver === 'function') new pip.ResizeObserver(fit).observe(canvas.parentElement);
 
   let flower = null, flowerKey = '', growth = 0, health = 1, stopped = false, last = 0, reduced = false;
-  const fmtDur = (sec) => { const m = Math.round(sec / 60); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
+  const fmtDur = (sec) => { if (sec < 60) return `${Math.max(0, Math.round(sec))}s`; const m = Math.round(sec / 60); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
   const setFlower = (m) => {
     const key = m.seed + ':' + m.palette;
     if (key !== flowerKey) { flowerKey = key; flower = new Flower({ seed: m.seed, palette: m.palette, petals: 8, density: 0.45 }); growth = m.growth; }

@@ -1,6 +1,6 @@
 // Today screen (work log, goals, 7-day chart, copy / export) and today-focus numbers.
 import { loadSessions, saveSettings, studySessions, workSessions } from '../store.js';
-import { dateLabel, dayMarkdown, dayStart, dur, endOf, hhmm, hoursLabel, isoDate, lastDays, sessionsOn, standup, streak, toCSV, totals, weeklyReport } from '../worklog.js';
+import { dateLabel, dayMarkdown, dayStart, dur, hoursLabel, isoDate, lastDays, sessionsOn, standup, spanLabel, streak, toCSV, totals, weeklyReport } from '../worklog.js';
 import { S, scene, settings } from './state.js';
 import { $, DAY, clamp, esc, setAccent, toast } from './ui.js';
 // Today's focused seconds of this kind (finished sessions + the live one), for the goal ring / A.widget
@@ -38,7 +38,7 @@ export function showToday() {
     <div><b>${streak(everything, now)}🔥</b><span>day streak</span></div>`;
   $('#timeline').innerHTML = list.length ? list.map((s) => `
     <div class="tl">
-      <span class="when">${hhmm(s.date)} – ${hhmm(endOf(s))}${s.clipped ? ' <span class="muted">(crosses midnight)</span>' : ''}</span>
+      <span class="when">${spanLabel(s, ' – ')}${s.clipped ? ' <span class="muted">(crosses midnight)</span>' : ''}</span>
       <span class="what">${esc(s.topic)}</span>
       <span class="meta">focused ${dur(s.focused)} · meetings ${dur(s.meeting)}${s.away ? ` · away ${dur(s.away)}` : ''} · ⚡ ${(s.interruptions || []).length} · ✓ ${(s.tasks || []).filter((k) => k.done).length}/${(s.tasks || []).length}</span>
       ${(s.tasks || []).length ? `<span class="tasks">${s.tasks.map((k) => `<span class="${k.done ? 'done' : ''}">${k.done ? '✓' : '○'} ${esc(k.text)}</span>`).join('<br>')}</span>` : ''}
@@ -67,7 +67,7 @@ export function showToday() {
     const fh = clamp(d.focused / maxS) * 100, mh = Math.min(100 - fh, clamp(d.meeting / maxS) * 100);
     const label = new Date(d.day).toLocaleDateString('en-GB', { weekday: 'short' });
     return `<div class="bar ${i === 6 ? 'today' : ''}" title="${dateLabel(d.day)}: ${dur(d.focused)} focused, ${dur(d.meeting)} meetings">
-      <div class="stack"><b style="bottom:calc(${fh + mh}% + 3px)">${hoursLabel(d.focused)}</b><i class="f" style="height:${fh}%"></i><i class="m" style="height:${mh}%"></i></div><span>${label}</span></div>`;
+      <div class="stack"><b style="bottom:calc(${fh + mh}% + 3px)">${hoursLabel(d.focused)}</b><i class="f" style="height:${fh}%;min-height:${d.focused > 0 ? 2 : 0}px"></i><i class="m" style="height:${mh}%;min-height:${d.meeting > 0 ? 2 : 0}px"></i></div><span>${label}</span></div>`;
   }).join('');
   $('#weekChart').setAttribute('aria-label', 'Focused hours, last 7 days: ' + days.map((d) => `${new Date(d.day).toLocaleDateString('en-GB', { weekday: 'short' })} ${dur(d.focused)}`).join(', '));
   $('#standupText').value = standup(all, now);
@@ -93,7 +93,7 @@ $('#copyWeek').onclick = async () => toast((await copyText(weeklyReport(workSess
 $('#standupRegen').onclick = () => { $('#standupText').value = standup(workSessions()); };
 $('#exportCsv').onclick = () => {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([toCSV(workSessions())], { type: 'text/csv' }));
+  a.href = URL.createObjectURL(new Blob(['\uFEFF' + toCSV(workSessions())], { type: 'text/csv;charset=utf-8' })); // BOM so Excel reads UTF-8
   a.download = `focus-flower-work-${isoDate(Date.now())}.csv`;
   a.click();
 };

@@ -1,3 +1,4 @@
+import { showBackupReminder } from './backup.js';
 // Home screen: Study / Work setup forms.
 import { Flower } from '../flower.js';
 import { dueAt, pendingNextStep, saveSettings, studySessions, updateSession, workSessions, workSuggestions } from '../store.js';
@@ -34,6 +35,7 @@ export function showHome() {
   updateModeHint();
   updateDueBadge();
   showResumeCard();
+  showBackupReminder();
   setIdleChrome();
 }
 export function updateDueBadge() {

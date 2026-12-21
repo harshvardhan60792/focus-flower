@@ -1,3 +1,4 @@
+import { showRestoreRow } from './backup.js';
 // Garden screen (study flowers, due list).
 import { deleteSession, dueAt, loadSessions, studySessions, wiltOf } from '../store.js';
 import { streak } from '../worklog.js';
@@ -13,6 +14,7 @@ export function rel(ms) {
 }
 export function showGarden() {
   setAccent(0);
+  showRestoreRow();
   Object.assign(scene, { dim: 0 });                          // no big flower behind the garden
   const all = studySessions();
   const now = Date.now();

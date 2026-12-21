@@ -31,6 +31,7 @@
       <p class="sub" id="heroSub">A study timer that notices when you drift, suggests breaks when you're tired,
         and turns the points you recall into petals.</p>
       <div id="resumeCard" class="panel resume hidden"></div>
+      <div id="backupCard" class="panel resume hidden"></div>
     </div>
     <div class="setupCol">
     <div class="modeSwitch" id="modeSwitch" role="tablist" aria-label="Session type">
@@ -350,6 +351,11 @@
       <button class="ghost" id="exportBtn">Export backup</button>
       <label class="ghost fileBtn">Import backup<input type="file" id="importFile" accept=".json" hidden /></label>
     </div>
+    <div class="row center gardenFoot hidden" id="restoreRow">
+      <select id="restoreSel" class="ghost" aria-label="Automatic backup to restore"></select>
+      <button class="ghost" id="restoreBtn">Restore from automatic backup</button>
+    </div>
+    <p class="hint" style="text-align:center;margin-top:10px">A copy of your data is kept automatically once a day (last 3 days) in this browser. Export a file now and then to keep it safe elsewhere.</p>
   </section>
 
   <!-- REVISE: compare -->

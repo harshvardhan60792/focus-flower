@@ -8,15 +8,19 @@ export const isoDate = (ts) => { const d = new Date(ts); return `${d.getFullYear
 
 export function dur(sec) {
   sec = Math.max(0, Math.round(sec || 0));
+  if (sec < 60) return `${sec}s`;                           // under a minute: show seconds, never a misleading "0m"
   const m = Math.round(sec / 60);
   if (m < 60) return `${m}m`;
   const h = Math.floor(m / 60);
   if (h >= 24) return `${Math.floor(h / 24)}d ${String(h % 24).padStart(2, '0')}h`;   // very long values: days + hours
   return `${h}h ${String(m % 60).padStart(2, '0')}m`;
 }
-// Compact hours for chart labels / axes: 0, 1.5h, 12h, 24h+ (never absurdly wide)
+// Compact label for chart bars / axes: 45s, 25m, 1.5h, 12h, 24h+ (never absurdly wide). Zero stays "0h".
 export function hoursLabel(sec) {
-  const h = (sec || 0) / 3600;
+  sec = Math.max(0, sec || 0);
+  const h = sec / 3600;
+  if (sec > 0 && sec < 60) return `${Math.round(sec)}s`;
+  if (sec > 0 && h < 1) return `${Math.max(1, Math.round(sec / 60))}m`;
   if (h >= 24) return '24h+';
   return (h >= 10 ? Math.round(h) : Math.round(h * 10) / 10) + 'h';
 }
@@ -51,17 +55,32 @@ export const sessionsOn = (sessions, ts) => {
   return out.sort((x, y) => x.date - y.date);
 };
 
-// Consecutive days (ending today, or yesterday if nothing yet today) with at least one session of any kind.
-export function streak(sessions, now = Date.now()) {
-  const days = new Set();
+// A day only counts towards the streak with at least this much focused time (study + work together).
+export const STREAK_MIN_SEC = 5 * 60;
+// Focused seconds per day (key = start-of-day timestamp). A session that spans several days is split by wall-clock overlap.
+export function focusByDay(sessions) {
+  const by = new Map();
+  const add = (day, sec) => by.set(day, (by.get(day) || 0) + sec);
   for (const s of sessions) {
+    const f = s.focused || 0;
+    if (f <= 0) continue;
     const [st, en] = spanOf(s);
-    for (let d = dayStart(st); d <= en && days.size < 20000; d += DAY) days.add(dayStart(d));
-    days.add(dayStart(st));
+    const d0 = dayStart(st), d1 = dayStart(en);
+    if (d0 === d1 || en <= st || (d1 - d0) / DAY > 400) { add(d1 === d0 || en <= st ? d0 : dayStart(en), f); continue; }
+    for (let d = d0; d <= d1; d += DAY) {
+      const ov = Math.min(en, d + DAY) - Math.max(st, d);
+      if (ov > 0) add(d, f * (ov / (en - st)));
+    }
   }
+  return by;
+}
+// Consecutive days (ending today, or yesterday if nothing yet today) with at least 5 focused minutes.
+export function streak(sessions, now = Date.now()) {
+  const by = focusByDay(sessions);
+  const ok = (d) => (by.get(d) || 0) >= STREAK_MIN_SEC;
   let n = 0, d = dayStart(now);
-  if (!days.has(d)) d = dayStart(d - 1);
-  while (days.has(d)) { n++; d = dayStart(d - 1); }
+  if (!ok(d)) d = dayStart(d - 1);
+  while (ok(d)) { n++; d = dayStart(d - 1); }
   return n;
 }
 
@@ -89,6 +108,11 @@ export function lastDays(sessions, n = 7, now = Date.now()) {
 }
 
 export const endOf = (s) => spanOf(s)[1];
+// "20:17–21:40", or "20:17 · 45s" when start and end show the same minute (a range like 20:17–20:17 says nothing).
+export function spanLabel(s, sep = '–') {
+  const st = s.date, en = endOf(s);
+  return hhmm(st) === hhmm(en) ? `${hhmm(st)} · ${dur(Math.max(0, en - st) / 1000)}` : `${hhmm(st)}${sep}${hhmm(en)}`;
+}
 
 // "Copy as Markdown" for one day.
 export function dayMarkdown(sessions, ts = Date.now()) {
@@ -98,7 +122,7 @@ export function dayMarkdown(sessions, ts = Date.now()) {
   if (!list.length) return L.concat('_No work sessions logged._').join('\n');
   L.push(`**Focused:** ${dur(t.focused)} · **Meetings:** ${dur(t.meeting)} · **Away:** ${dur(t.away)} · **Interruptions:** ${t.interruptions} · **Tasks done:** ${t.tasksDone}/${t.tasksTotal}`, '');
   for (const s of list) {
-    L.push(`## ${hhmm(s.date)}-${hhmm(endOf(s))} · ${s.topic}`);
+    L.push(`## ${spanLabel(s, '-')} · ${s.topic}`);
     L.push(`- Focused ${dur(s.focused)}, meetings ${dur(s.meeting)}, ${(s.interruptions || []).length} interruption${(s.interruptions || []).length === 1 ? '' : 's'}`);
     for (const k of s.tasks || []) L.push(`- [${k.done ? 'x' : ' '}] ${k.text}`);
     if (s.notes) { L.push('', 'Done:'); for (const n of s.notes.split('\n').filter(Boolean)) L.push(`- ${n.replace(/^[-*•]\s*/, '')}`); }

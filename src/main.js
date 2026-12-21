@@ -14,11 +14,15 @@ import { S, A, scene } from './app/state.js';
 import { tick } from './app/session.js';
 import { showHome } from './app/setup.js';
 import { startLoop } from './app/render.js';
+import { toast } from './app/ui.js';
+import { setNotifier, autoBackup } from './store.js';
 
 // Test / debug hook: only in dev builds or with ?debug in the URL.
 if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) {
   window.__ff = { S, scene, tick, get detector() { return A.detector; }, get widget() { return A.widget; } };
 }
+setNotifier((msg) => toast(msg, 7000));      // storage problems (corrupt data, full disk) are never silent
+autoBackup();                                  // first start of the day: snapshot the data as it was
 showHome();
 startLoop();
 

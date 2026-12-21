@@ -1,15 +1,111 @@
 // Sessions are saved in this browser (localStorage). Nothing is uploaded.
 const KEY = 'focusflower.sessions.v1';
 const SKEY = 'focusflower.settings.v1';
+const BKEY = 'focusflower.autobackup.v1';       // { 'YYYY-MM-DD': '<sessions JSON>' }, the last 3 days
+const DAY = 86400000;
 
 // Spaced repetition: revise after 1, 3, 7, 14, 30, 60 days.
 export const INTERVALS = [1, 3, 7, 14, 30, 60];
-const DAY = 86400000;
 
-export const loadSessions = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
-export const saveSessions = (s) => localStorage.setItem(KEY, JSON.stringify(s));
-export const loadSettings = () => { try { return JSON.parse(localStorage.getItem(SKEY)) || {}; } catch { return {}; } };
-export const saveSettings = (s) => localStorage.setItem(SKEY, JSON.stringify(s));
+// ---------- safe storage ----------
+// store.js has no DOM: the UI registers a notifier (toast) so storage problems are never silent.
+let notifier = null;
+const pending = [];
+export function setNotifier(fn) { notifier = fn; while (pending.length) fn(pending.shift()); }
+const say = (msg) => { if (notifier) notifier(msg); else pending.push(msg); };
+
+// Keep the newest `keep` backup copies named `<key>.<tag>.<timestamp>`, drop older ones.
+function prune(key, tag, keep) {
+  try {
+    const names = Object.keys(localStorage).filter((k) => k.startsWith(`${key}.${tag}.`)).sort();
+    for (const k of names.slice(0, Math.max(0, names.length - keep))) localStorage.removeItem(k);
+  } catch { /* ignore */ }
+}
+// Raw text that cannot be read is never thrown away: it is copied to `<key>.<tag>.<timestamp>` first.
+function keepRaw(key, raw, tag) {
+  try { localStorage.setItem(`${key}.${tag}.${Date.now()}`, raw); prune(key, tag, 3); return true; } catch { return false; }
+}
+export function readJSON(key, fallback, valid = () => true) {
+  let raw = null;
+  try { raw = localStorage.getItem(key); } catch { return fallback; }
+  if (raw == null) return fallback;
+  try {
+    const v = JSON.parse(raw);
+    if (v == null || !valid(v)) throw new Error('unexpected shape');
+    return v;
+  } catch {
+    const kept = keepRaw(key, raw, 'corrupt');
+    try { localStorage.removeItem(key); } catch { /* ignore */ }      // so the next load doesn't copy it again
+    say(kept ? 'Saved data could not be read. A copy was kept in this browser (' + key + '.corrupt.…) and you can restore an automatic backup from the Garden.'
+      : 'Saved data could not be read and no space was left to keep a copy.');
+    return fallback;
+  }
+}
+// Returns true if saved. Quota errors tell the user instead of silently losing data.
+export function writeRaw(key, text) {
+  try { localStorage.setItem(key, text); return true; }
+  catch (e) {
+    const quota = e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014);
+    say(quota ? 'Browser storage is full, so your latest data could NOT be saved. Export a backup from the Garden and delete old flowers.' : 'Could not save your data: ' + (e && e.message));
+    return false;
+  }
+}
+
+const isArr = Array.isArray;
+export const loadSessions = () => readJSON(KEY, [], isArr);
+export const loadSettings = () => readJSON(SKEY, {}, (v) => typeof v === 'object' && !isArr(v));
+export const saveSettings = (s) => writeRaw(SKEY, JSON.stringify(s));
+export function saveSessions(s) { autoBackup(); return writeRaw(KEY, JSON.stringify(s)); }
+
+// ---------- rolling daily automatic backup (last 3 days) ----------
+const dayKey = (ts = Date.now()) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const readBackups = () => readJSON(BKEY, {}, (v) => typeof v === 'object' && !isArr(v));
+// Called before data changes (and at start-up): the first call each day snapshots the sessions as they were. Empty data is never snapshotted.
+export function autoBackup() {
+  try {
+    const today = dayKey();
+    const all = readBackups();
+    if (all[today]) return;
+    const raw = localStorage.getItem(KEY);
+    if (!raw || raw === '[]') return;
+    JSON.parse(raw);                                           // never snapshot something unreadable
+    all[today] = raw;
+    for (const k of Object.keys(all).sort().slice(0, -3)) delete all[k];
+    if (!writeRawQuiet(BKEY, JSON.stringify(all))) { for (const k of Object.keys(all).sort().slice(0, -1)) delete all[k]; writeRawQuiet(BKEY, JSON.stringify(all)); }
+  } catch { /* backups are best-effort */ }
+}
+const writeRawQuiet = (k, t) => { try { localStorage.setItem(k, t); return true; } catch { return false; } };
+export function listAutoBackups() {
+  const all = readBackups();
+  return Object.keys(all).sort().reverse().map((day) => { let n = 0; try { n = JSON.parse(all[day]).length; } catch { /* ignore */ } return { day, sessions: n }; });
+}
+// Replaces the current sessions with a backup. The current data is copied aside first.
+export function restoreAutoBackup(day) {
+  const raw = readBackups()[day];
+  if (!raw) throw new Error('No backup for ' + day);
+  const list = JSON.parse(raw);
+  if (!isArr(list)) throw new Error('Backup is damaged');
+  const cur = localStorage.getItem(KEY);
+  if (cur) keepRaw(KEY, cur, 'prerestore');
+  if (!writeRaw(KEY, raw)) throw new Error('Could not write the restored data');
+  return list.length;
+}
+
+// ---------- weekly export reminder ----------
+const EXPORTED = 'ff.lastExport', SNOOZE = 'ff.exportSnooze', SEEN = 'ff.firstSeen';
+export const markExported = () => { try { localStorage.setItem(EXPORTED, String(Date.now())); localStorage.removeItem(SNOOZE); } catch { /* ignore */ } };
+export const snoozeExportReminder = () => { try { localStorage.setItem(SNOOZE, String(Date.now() + 7 * DAY)); } catch { /* ignore */ } };
+// Days since the last export (or since first use), or null when no reminder is due now.
+export function exportReminderDays(now = Date.now()) {
+  try {
+    if (!localStorage.getItem(SEEN)) localStorage.setItem(SEEN, String(now));
+    if (!loadSessions().length) return null;
+    if (now < +(localStorage.getItem(SNOOZE) || 0)) return null;
+    const last = Math.max(+(localStorage.getItem(EXPORTED) || 0), +(localStorage.getItem(SEEN) || now));
+    const days = Math.floor((now - last) / DAY);
+    return days >= 7 ? days : null;
+  } catch { return null; }
+}
 
 export function addSession(s) {
   const all = loadSessions();
@@ -79,6 +175,6 @@ export function importAll(text) {
 
 // Live (unfinished) session autosave, so a reload / crash doesn't lose it.
 const LKEY = 'focusflower.live.v1';
-export const saveLive = (obj) => { try { localStorage.setItem(LKEY, JSON.stringify(obj)); } catch { /* storage full */ } };
-export const loadLive = () => { try { return JSON.parse(localStorage.getItem(LKEY)); } catch { return null; } };
+export const saveLive = (obj) => { try { localStorage.setItem(LKEY, JSON.stringify(obj)); } catch { /* storage full: the 5 s autosave must not nag */ } };
+export const loadLive = () => readJSON(LKEY, null);
 export const clearLive = () => localStorage.removeItem(LKEY);
