@@ -4,6 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Focus Flower</title>
+  <meta name="theme-color" content="#07060b" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
@@ -80,7 +84,7 @@
           <label class="tog"><input type="checkbox" id="lowPower" /> <span>Low power (2 Hz detection, no mirror, lighter flower)</span></label>
         </div>
       </details>
-      <p class="hint">🔒 Your video never leaves this device and is never recorded. The AI models (face + phone) are downloaded once from Google's servers on first use, then cached.</p>
+      <p class="hint">🔒 Your video never leaves this device and is never recorded. The AI models are stored with the app, so nothing is downloaded from other servers and nothing leaves your device. Once installed it also works offline.</p>
 
       <button class="primary big" type="submit">Start focusing</button>
     </form>
@@ -129,7 +133,7 @@
           <div class="row"><label>Count as away after <input id="wAway" type="number" min="10" max="600" value="30" /> seconds without a face</label></div>
         </div>
       </details>
-      <p class="hint">Keys while working: <b>M</b> meeting · <b>L</b> away / lunch · <b>I</b> interruption · <b>W</b> pop-out widget.<br>🔒 Your video never leaves this device. The AI models are downloaded once from Google's servers on first use, then cached.</p>
+      <p class="hint">Keys while working: <b>M</b> meeting · <b>L</b> away / lunch · <b>I</b> interruption · <b>W</b> pop-out widget.<br>🔒 Your video never leaves this device. The AI models are stored with the app, so nothing leaves your device and it works offline.</p>
       <button class="primary big" type="submit">Start work session</button>
     </form>
     </div>
@@ -168,6 +172,10 @@
     </div>
 
     <div id="status" class="status focused"><i></i><span>Focused</span></div>
+    <div id="prep" class="prep hidden" role="status">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle class="bgc" cx="12" cy="12" r="9"/><circle class="fg" cx="12" cy="12" r="9"/></svg>
+      <span class="txt"></span>
+    </div>
     <div id="nudge" class="nudge hidden"></div>
     <div id="cards" class="cards">
       <div id="gapCard" class="miniCard hidden"></div>

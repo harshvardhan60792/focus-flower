@@ -20,11 +20,12 @@ async function launch(clip = FACE, { viewport = { width: 1280, height: 800 } } =
   const ctx = await browser.newContext({ viewport, permissions: ['camera'], acceptDownloads: true });
   await ctx.addInitScript(() => { window.Notification = class { static permission = 'granted'; static requestPermission = async () => 'granted'; constructor() {} close() {} }; localStorage.getItem('ff.tipWidgetSeen') || localStorage.setItem('ff.tipWidgetSeen', '1'); });
   const page = await ctx.newPage();
-  const errs = [];
+  const errs = [], ext = [];
+  page.on('request', (r) => { const u = r.url(); if (/^https?:/.test(u) && !u.startsWith(BASE)) ext.push(u); });
   page.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/favicon|Failed to load resource|^INFO:/.test(m.text())) errs.push('console.error: ' + m.text().slice(0, 200)); });
   page.on('dialog', (d) => d.accept());
-  return { browser, ctx, page, errs };
+  return { browser, ctx, page, errs, ext };
 }
 const S = (page, fn) => page.evaluate(fn);
 const visible = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); return !!e && !e.classList.contains('hidden') && e.offsetParent !== null; }, sel);
@@ -36,16 +37,19 @@ async function waitState(page, state, secs = 70) {
 
 async function studyFlow() {
   section = 'study';
-  const { browser, page, errs } = await launch(FACE);
+  const { browser, page, errs, ext } = await launch(FACE);
   await page.goto(URL); await sleep(800);
   check('home shown', (await screenOf(page)) === 'home');
   await page.fill('#topic', 'Computer <b>Networks</b>'); await page.fill('#goal', 'learn TCP');
   await page.click('#setup button[type=submit]');
   check('session screen', (await screenOf(page)) === 'session');
+  const prep = await page.waitForSelector('#prep:not(.hidden)', { timeout: 10000 }).then(async (el) => el.innerText()).catch(() => '');
+  check('loading card "Preparing camera… n/3" shown', /Preparing camera… [123]\/3/.test(prep), prep);
   check('face -> Focused', await waitState(page, 'focused'), await page.evaluate(() => __ff.S.state));
   await sleep(1500);
   check('topic escaped in HUD', (await page.innerText('#sTopic')) === 'Computer <b>Networks</b>');
   check('status text', /Focused/.test(await page.innerText('#status')));
+  check('loading card hidden once calibrated', !(await visible(page, '#prep')));
   check('focused seconds accumulate', (await page.evaluate(() => __ff.S.focused)) > 1);
   await page.click('#pauseBtn'); check('paused', await page.evaluate(() => __ff.S.paused)); await page.click('#pauseBtn');
   await page.click('#breakBtn'); check('break overlay', await visible(page, '#overlay')); await page.click('#skipBreak');
@@ -72,6 +76,7 @@ async function studyFlow() {
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('focusflower.sessions.v1')));
   check('stage advanced + review saved', saved[0].stage === 1 && saved[0].reviews.length === 1, JSON.stringify(saved[0].reviews));
   check('no page errors', errs.length === 0, errs.join(' | '));
+  check('no requests to other servers (models self-hosted)', ext.length === 0, ext.join(', '));
   await browser.close();
 }
 
@@ -195,6 +200,9 @@ async function offlineFlow() {
   const reqs = []; page.on('request', (r) => { if (!r.url().startsWith(BASE)) reqs.push(r.url()); });
   await page.fill('#topic', 'Offline study'); await page.click('#setup button[type=submit]');
   check('offline: face -> Focused', await waitState(page, 'focused', 90), await page.evaluate(() => __ff.S.state));
+  let phone = false;
+  for (let i = 0; i < 60 && !phone; i++) { phone = await page.evaluate(() => !!__ff.detector?.phoneAvail); if (!phone) await sleep(1000); }
+  check('offline: phone model loads from cache', phone, 'phoneFailed=' + (await page.evaluate(() => __ff.detector?.phoneFailed)));
   check('offline: no external requests', reqs.length === 0, reqs.join(','));
   await page.click('#endBtn'); await sleep(300); await page.fill('#recallText', 'works offline'); await page.click('#recallDone'); await page.click('#saveBtn'); await sleep(1200);
   check('offline: session saved', (await screenOf(page)) === 'bloom');

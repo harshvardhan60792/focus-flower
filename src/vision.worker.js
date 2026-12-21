@@ -2,10 +2,15 @@
 // Protocol (main -> worker): init {wasmBase, phone}, frame {id, ts, bitmap, phone}, phone {on}
 //          (worker -> main): ready, phoneReady, phoneFailed, result {id, lm, ms}, phone {bbox, ms}, fatal {message}
 import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
-import { LM_IDX, FACE_MODEL } from './vision-shared.js';
+import { LM_IDX, faceModelUrls, cocoModelUrls, firstWorking, blockTelemetry } from './vision-shared.js';
 
-// MediaPipe loads its wasm glue with importScripts(), which module workers forbid (and its import() fallback
-// can't expose the global it needs). Provide a small replacement: fetch the script and run it in the global scope.
+blockTelemetry();
+
+// WHY THIS SHIM EXISTS: MediaPipe's wasm loader calls importScripts('vision_wasm_internal.js'). Module workers (which
+// we need so this file can use ES `import`) forbid importScripts, and the loader's `import()` fallback can't expose
+// the global (`ModuleFactory`) it must define. So we provide our own importScripts: fetch the script with a
+// *synchronous* XHR (importScripts is synchronous, so the replacement must be too; sync XHR is allowed in workers)
+// and run it in the global scope with an indirect eval. The URLs are always our own /wasm files, never user input.
 {
   self.importScripts = (...urls) => {
     for (const u of urls) {
@@ -16,15 +21,17 @@ import { LM_IDX, FACE_MODEL } from './vision-shared.js';
   };
 }
 
-let face = null, phoneModel = null, phoneLoading = false, phoneWanted = false, delegate = 'GPU';
+let face = null, phoneModel = null, phoneLoading = false, phoneWanted = false, delegate = 'GPU', modelsBase = '/models/';
 let chain = Promise.resolve();
 
 let fileset = null, benchN = 0, benchMs = 0;
-const faceOpts = (d) => ({ baseOptions: { modelAssetPath: FACE_MODEL, delegate: d }, runningMode: 'VIDEO', numFaces: 1 });
+let faceUrl = null;                                     // whichever model URL worked first (local, else remote)
+const faceOpts = (d, url) => ({ baseOptions: { modelAssetPath: url, delegate: d }, runningMode: 'VIDEO', numFaces: 1 });
+const makeFace = (d) => firstWorking(faceUrl ? [faceUrl] : faceModelUrls(modelsBase), async (u) => { const f = await FaceLandmarker.createFromOptions(fileset, faceOpts(d, u)); faceUrl = u; return f; });
 async function initFace(wasmBase) {
   fileset = await FilesetResolver.forVisionTasks(wasmBase);
-  try { face = await FaceLandmarker.createFromOptions(fileset, faceOpts('GPU')); }
-  catch { delegate = 'CPU'; face = await FaceLandmarker.createFromOptions(fileset, faceOpts('CPU')); }
+  try { face = await makeFace('GPU'); }
+  catch { delegate = 'CPU'; face = await makeFace('CPU'); }
 }
 // Software-rendered or weak GPUs make the GPU delegate slower than plain CPU inference: measure and switch once.
 async function maybeSwitchToCpu(ms) {
@@ -32,7 +39,7 @@ async function maybeSwitchToCpu(ms) {
   benchN++; benchMs += ms;
   if (benchN < 4) return;
   if (benchMs / benchN > 120) {
-    try { const old = face; face = await FaceLandmarker.createFromOptions(fileset, faceOpts('CPU')); delegate = 'CPU'; old.close(); postMessage({ type: 'delegate', delegate }); }
+    try { const old = face; face = await makeFace('CPU'); delegate = 'CPU'; old.close(); postMessage({ type: 'delegate', delegate }); }
     catch { /* keep GPU */ }
   }
 }
@@ -45,7 +52,7 @@ async function loadPhone() {
     const tf = await import('@tensorflow/tfjs');
     const cocoSsd = await import('@tensorflow-models/coco-ssd');
     try { await tf.setBackend('webgl'); await tf.ready(); } catch { await tf.setBackend('cpu'); await tf.ready(); }
-    phoneModel = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+    phoneModel = await firstWorking(cocoModelUrls(modelsBase), (u) => cocoSsd.load({ base: 'lite_mobilenet_v2', modelUrl: u }));
     postMessage({ type: 'phoneReady', backend: tf.getBackend() });
   } catch (e) {
     postMessage({ type: 'phoneFailed', message: String(e?.message || e) });
@@ -78,6 +85,7 @@ self.onmessage = (ev) => {
   const d = ev.data;
   if (d.type === 'init') {
     phoneWanted = d.phone;
+    if (d.modelsBase) modelsBase = d.modelsBase;
     initFace(d.wasmBase).then(() => {
       postMessage({ type: 'ready', delegate });
       if (phoneWanted) loadPhone();

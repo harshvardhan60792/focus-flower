@@ -10,7 +10,7 @@
 // Smoothing: an event only counts after it lasts a few seconds.
 // The models run in a Web Worker (src/vision.worker.js) so the page stays smooth; if workers / createImageBitmap
 // are unavailable (or the worker fails) the same models run on the main thread (loaded lazily).
-import { L_EYE, R_EYE, LM_POS, FACE_MODEL, FRAME_W, FRAME_H } from './vision-shared.js';
+import { L_EYE, R_EYE, LM_POS, FRAME_W, FRAME_H, modelsBase, faceModelUrls, cocoModelUrls, firstWorking, blockTelemetry } from './vision-shared.js';
 
 const workerSupported = () => typeof Worker !== 'undefined' && typeof createImageBitmap === 'function';
 
@@ -121,7 +121,7 @@ export class FocusDetector {
   async openCamera(onStatus = () => {}) {
     this.camError = null;
     if (this.camOn && this.stream?.getVideoTracks().some((t) => t.readyState === 'live')) return;
-    onStatus('Opening camera…');
+    onStatus('Opening camera…', 1);
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -146,7 +146,7 @@ export class FocusDetector {
 
   async loadModels(onStatus = () => {}) {
     if (this.modelsReady) return;
-    onStatus('Loading face model…');
+    onStatus('Loading face model…', 2);
     if (!this.worker && !this.forceMain && workerSupported()) {
       try { await this.startWorker(); } catch (e) { console.warn('Vision worker unavailable, using main thread', e); this.stopWorker(); }
     }
@@ -170,7 +170,7 @@ export class FocusDetector {
         else if (d.type === 'fatal') fail(new Error(d.message));
         else this.onWorkerMsg(d);
       };
-      w.postMessage({ type: 'init', wasmBase: new URL('wasm', document.baseURI).href, phone: false });
+      w.postMessage({ type: 'init', wasmBase: new URL('wasm', document.baseURI).href, modelsBase: modelsBase(), phone: false });
     });
   }
 
@@ -193,11 +193,13 @@ export class FocusDetector {
 
   async loadFaceMain() {
     if (this.face) return;
+    blockTelemetry();
     const { FaceLandmarker, FilesetResolver } = await import('@mediapipe/tasks-vision');
     const fileset = await FilesetResolver.forVisionTasks(new URL('wasm', document.baseURI).href);
-    const opts = (delegate) => ({ baseOptions: { modelAssetPath: FACE_MODEL, delegate }, runningMode: 'VIDEO', numFaces: 1 });
-    try { this.face = await FaceLandmarker.createFromOptions(fileset, opts('GPU')); }
-    catch { this.face = await FaceLandmarker.createFromOptions(fileset, opts('CPU')); }
+    const make = (delegate) => firstWorking(faceModelUrls(modelsBase()), (u) =>
+      FaceLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: u, delegate }, runningMode: 'VIDEO', numFaces: 1 }));
+    try { this.face = await make('GPU'); }
+    catch { this.face = await make('CPU'); }
   }
 
   // The phone model is big; it must never delay calibration, so it loads in the background.
@@ -210,7 +212,7 @@ export class FocusDetector {
         const tf = await import('@tensorflow/tfjs');
         const cocoSsd = await import('@tensorflow-models/coco-ssd');
         await tf.ready();
-        this.phoneModel = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+        this.phoneModel = await firstWorking(cocoModelUrls(modelsBase()), (u) => cocoSsd.load({ base: 'lite_mobilenet_v2', modelUrl: u }));
       } catch (e) {
         this.phoneFailed = true;
         console.warn('Phone detection unavailable', e);

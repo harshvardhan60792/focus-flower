@@ -121,6 +121,17 @@ button.primary.big { padding: 14px; font-size: 16px; }
 .status.sleepy i { background: var(--sleep); box-shadow: 0 0 12px var(--sleep); }
 .status.off i, .status.paused i { background: var(--muted); box-shadow: none; }
 
+.prep {
+  position: absolute; top: 180px; left: 50%; transform: translateX(-50%); z-index: 2;
+  display: flex; align-items: center; gap: 10px; padding: 8px 16px 8px 10px; border-radius: 999px;
+  background: var(--glass); border: 1px solid var(--line); font-size: 13.5px; white-space: nowrap;
+}
+.prep svg { width: 26px; height: 26px; transform: rotate(-90deg); }
+.prep circle { fill: none; stroke-width: 3; }
+.prep .bgc { stroke: var(--line); }
+.prep .fg { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 56.55; stroke-dashoffset: 56.55; transition: stroke-dashoffset .5s ease; }
+@media (prefers-reduced-motion: reduce) { .prep .fg { transition: none; } }
+
 .nudge {
   position: absolute; top: 180px; left: 50%; transform: translateX(-50%); max-width: 460px; text-align: center;
   padding: 12px 18px; border-radius: 16px; background: rgba(30, 18, 28, .82); border: 1px solid var(--line);

@@ -79,7 +79,7 @@ export function setOffline(kind, on) {
   if (kind === 'meeting' && S.kind !== 'work') return;
   if (on === !!S.meeting || (!on && S.offKind !== kind)) return;
   S.meeting = on; S.offKind = on ? kind : null;
-  closeEvent(); hideNudge();
+  closeEvent(); hideNudge(); setPrep(0);
   if (on) {
     if (kind === 'meeting') S.meetings++;
     S.busy = false;
@@ -148,6 +148,7 @@ export async function bootSession(resumed) {
   if (S.gap) showGapCard();
   $('#overlay').classList.add('hidden');
   $('#camNotice').classList.add('hidden');
+  setPrep(0);
   hideNudge();
   initWidgetUi();
   go('session');
@@ -162,6 +163,18 @@ export async function bootSession(resumed) {
   if (S.cam) await startCamera();
 }
 
+// "Preparing camera… 1/3" card with a progress ring while the camera, the face model and calibration come up.
+const PREP_STEPS = ['camera', 'face model', 'calibrating'];
+let prepStep = 0;
+export function setPrep(step) {
+  prepStep = step;
+  const el = $('#prep');
+  el.classList.toggle('hidden', !step);
+  if (!step) return;
+  el.querySelector('.txt').textContent = `Preparing camera… ${step}/3 ${PREP_STEPS[step - 1]}`;
+  el.querySelector('.fg').style.strokeDashoffset = String(56.55 * (1 - (step - 0.4) / 3));
+}
+
 export async function startCamera() {
   A.detector ||= new FocusDetector(video);
   A.detector.reset();
@@ -171,9 +184,12 @@ export async function startCamera() {
   if (S.meeting) return;                                   // resumed in the middle of a meeting: camera stays free
   try {
     setStatus('calibrating', 'Starting camera…');
-    await A.detector.start({ phone: S.phone, onStatus: (msg) => msg && setStatus('calibrating', msg) });
+    setPrep(1);
+    await A.detector.start({ phone: S.phone, onStatus: (msg, step) => { if (step) setPrep(step); if (msg) setStatus('calibrating', msg); } });
     A.detector.reset();
+    setPrep(3);                                            // models loaded; the detector now calibrates to your face
   } catch (err) {
+    setPrep(0);
     console.warn('Camera start failed:', err);
     if (A.detector.camError === 'busy') {
       S.retryAt = Date.now();                              // tick() keeps retrying + shows the notice
@@ -203,6 +219,7 @@ $('#retryCam').onclick = () => { S.retryAt = 0; retryCamera(); };
 // Tear down camera/ticker. Models stay loaded in `detector` for the next session.
 export function stopSession() {
   S.active = false;
+  setPrep(0);
   stopTicker();
   hideIntReason();
   A.detector?.stop();
@@ -541,6 +558,7 @@ export function refresh() {
   $('#fatigueBar').style.width = Math.round((1 - S.fatigue) * 100) + '%';
   const bc = $('#breakClock'); if (bc) bc.textContent = fmt(Math.ceil((S.phaseEnd - S.lastTick) / 1000));
   const ec = $('#eyeClock'); if (ec && S.eyeEnd) ec.textContent = Math.max(0, Math.ceil((S.eyeEnd - S.lastTick) / 1000));
+  if (prepStep && S.state !== 'calibrating') setPrep(0);       // calibration finished (or the camera went away)
   const k = statusKey();
   if (k !== S.shownKey) setStatus(k);
   $('#camNotice').classList.toggle('hidden', S.state !== 'camBusy' || S.paused || !!S.meeting);
@@ -554,6 +572,7 @@ export function endSession() {
   if (S.meeting) { S.meeting = false; S.offKind = null; }
   closeEvent();
   S.active = false; S.finishing = true;
+  setPrep(0);
   stopTicker();
   hideIntReason();
   A.detector?.stop();

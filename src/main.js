@@ -21,3 +21,8 @@ if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) {
 }
 showHome();
 startLoop();
+
+// Offline support: the service worker (built by vite.config.js) caches the app, the wasm and the AI models.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  addEventListener('load', () => navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch((e) => console.warn('Service worker not registered', e)));
+}
