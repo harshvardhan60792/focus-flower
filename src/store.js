@@ -39,8 +39,33 @@ export function wiltOf(s, now = Date.now()) {
   return over <= 0 ? 0 : Math.min(1, 0.35 + over / (7 * DAY) * 0.65);
 }
 
+// Study sessions have no `kind` (saved before Work mode existed), so missing kind = 'study'.
+export const kindOf = (s) => s.kind || 'study';
+export const studySessions = () => loadSessions().filter((s) => kindOf(s) === 'study');
+export const workSessions = () => loadSessions().filter((s) => kindOf(s) === 'work');
+
+// Work-mode "carry over": unfinished tasks from recent work sessions that weren't done later.
+export function workSuggestions(limit = 8) {
+  const sessions = workSessions().sort((a, b) => a.date - b.date);
+  const doneLater = new Set();
+  const out = [];
+  for (const s of [...sessions].reverse().slice(0, 10)) {
+    for (const t of s.tasks || []) {
+      const key = t.text.trim().toLowerCase();
+      if (t.done) { doneLater.add(key); continue; }
+      if (!doneLater.has(key) && !out.some((o) => o.key === key)) out.push({ key, text: t.text });
+    }
+  }
+  return out.slice(0, limit).map((o) => o.text);
+}
+// The "next step" reminder from the latest work session (until dismissed).
+export function pendingNextStep() {
+  const last = workSessions().sort((a, b) => b.date - a.date)[0];
+  return last && last.nextStep && !last.nextSeen ? last : null;
+}
+
 export function exportAll() {
-  return JSON.stringify({ app: 'focus-flower', version: 1, sessions: loadSessions() }, null, 2);
+  return JSON.stringify({ app: 'focus-flower', version: 2, sessions: loadSessions() }, null, 2);
 }
 
 export function importAll(text) {

@@ -14,6 +14,7 @@
     <button class="brand" data-go="home">✿ Focus Flower</button>
     <nav>
       <button class="link" data-go="home">New session</button>
+      <button class="link" data-go="today">Today</button>
       <button class="link" data-go="garden">Garden <span id="dueBadge" class="badge hidden"></span></button>
     </nav>
   </header>
@@ -21,10 +22,15 @@
   <!-- HOME / SETUP -->
   <section id="home" class="screen">
     <div class="hero">
-      <h1>Grow a flower<br />from what you <em>remember</em>.</h1>
-      <p class="sub">A study timer that notices when you drift, suggests breaks when you're tired,
+      <h1 id="heroTitle">Grow a flower<br />from what you <em>remember</em>.</h1>
+      <p class="sub" id="heroSub">A study timer that notices when you drift, suggests breaks when you're tired,
         and turns the points you recall into petals.</p>
       <div id="resumeCard" class="panel resume hidden"></div>
+    </div>
+    <div class="setupCol">
+    <div class="modeSwitch" id="modeSwitch" role="tablist">
+      <button type="button" data-v="study" class="on">📚 Study</button>
+      <button type="button" data-v="work">💼 Work</button>
     </div>
     <form id="setup" class="panel">
       <label>Topic
@@ -70,6 +76,48 @@
 
       <button class="primary big" type="submit">Start focusing</button>
     </form>
+
+    <form id="setupWork" class="panel hidden">
+      <div id="nextStepCard" class="reminder hidden"></div>
+      <label>What are you working on?
+        <input id="wIntent" required maxlength="80" list="wIntents" placeholder="e.g. Ship the billing export" />
+        <datalist id="wIntents"></datalist>
+      </label>
+      <div class="field">
+        <span class="lbl">Tasks for this session <span class="muted">(optional)</span></span>
+        <ul id="wTaskList" class="tasklist"></ul>
+        <div class="row taskIn">
+          <input id="wTaskIn" maxlength="100" placeholder="Add a task, press Enter" />
+          <button type="button" class="ghost" id="wTaskAdd">Add</button>
+        </div>
+        <div id="wSuggest" class="chips suggest"></div>
+      </div>
+      <div class="field">
+        <span class="lbl">Timer</span>
+        <div class="chips" data-name="wmode">
+          <button type="button" data-v="open" class="on" title="Counts up, never forces a break">⏱ Open</button>
+          <button type="button" data-v="flowtime">🌊 Flowtime</button>
+          <button type="button" data-v="pomodoro">🍅 Pomodoro</button>
+        </div>
+        <p class="hint" id="wModeHint"></p>
+      </div>
+      <div class="row" id="wPomoOpts">
+        <label>Focus <input id="wFocusMin" type="number" min="5" max="120" value="50" /> min</label>
+        <label>Break <input id="wBreakMin" type="number" min="1" max="30" value="10" /> min</label>
+        <label>Rounds <input id="wRounds" type="number" min="1" max="12" value="4" /></label>
+      </div>
+      <div class="toggles two">
+        <label class="tog"><input type="checkbox" id="wUseCam" checked /> <span>Webcam presence check</span></label>
+        <label class="tog"><input type="checkbox" id="wUsePhone" /> <span>Phone detection</span></label>
+        <label class="tog"><input type="checkbox" id="wSingle" /> <span>Single screen: flag looking away</span></label>
+        <label class="tog"><input type="checkbox" id="wEye" /> <span>20-20-20 eye breaks</span></label>
+        <label class="tog"><input type="checkbox" id="wSound" /> <span>Nudge sounds</span></label>
+      </div>
+      <div class="row"><label>Count as away after <input id="wAway" type="number" min="10" max="600" value="30" /> seconds without a face</label></div>
+      <p class="hint">Keys while working: <b>M</b> meeting · <b>I</b> interruption · <b>W</b> pop-out widget. 🔒 Camera is processed on this computer only.</p>
+      <button class="primary big" type="submit">Start work session</button>
+    </form>
+    </div>
   </section>
 
   <!-- FOCUS SESSION -->
@@ -82,12 +130,19 @@
       <div id="clock" class="clock">25:00</div>
       <div id="round" class="muted small"></div>
       <p id="widgetTip" class="tipline small hidden"></p>
+      <div id="workBlock" class="workBlock hidden">
+        <button id="taskBtn" class="taskBtn" title="Click to mark this task done"><span class="chk">○</span><span id="taskTxt">No tasks yet</span></button>
+        <input id="taskAdd" class="taskAdd" maxlength="100" placeholder="+ add a task, Enter" />
+        <div id="intReason" class="chips reasons hidden"></div>
+      </div>
       <div class="stats">
         <div><b id="focusedTxt">0m</b><span>focused</span></div>
-        <div><b id="scoreTxt">100%</b><span>focus score</span></div>
-        <div><b id="growTxt">0%</b><span>grown</span></div>
+        <div><b id="scoreTxt">100%</b><span id="scoreLbl">focus score</span></div>
+        <div><b id="growTxt">0%</b><span id="growLbl">grown</span></div>
       </div>
       <div class="controls">
+        <button id="meetBtn" class="ghost workOnly hidden" title="Meeting mode (M)">📞 Meeting</button>
+        <button id="intBtn" class="ghost workOnly hidden" title="Log an interruption (I)">⚡ Interruption</button>
         <button id="pauseBtn" class="ghost">Pause</button>
         <button id="breakBtn" class="ghost">Take break</button>
         <button id="noiseBtn" class="ghost" title="Pink noise">🔈 Noise</button>
@@ -102,6 +157,7 @@
       <b>Camera busy / in a meeting?</b>
       <span>Another app seems to be using your camera. Focus time isn't counted until it's back.</span>
       <button class="primary" id="retryCam">Retry camera</button>
+      <button class="ghost hidden" id="camMeeting">📞 It's a meeting: switch to meeting mode</button>
     </div>
 
     <div class="mirrorBox" id="mirrorBox">
@@ -159,8 +215,64 @@
       <h2 id="bloomTitle"></h2>
       <p class="sub" id="bloomSub"></p>
       <div class="row center">
-        <button class="ghost" data-go="garden">See garden</button>
+        <button class="ghost" data-go="garden" id="bloomGarden">See garden</button>
+        <button class="ghost hidden" data-go="today" id="bloomToday">See Today</button>
         <button class="primary" data-go="home">New session</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- WORK WRAP-UP -->
+  <section id="wrapup" class="screen hidden">
+    <div class="panel wide">
+      <p class="eyebrow">Wrap-up</p>
+      <h2 id="wrapTitle">Nice work.</h2>
+      <div id="wrapSummary" class="summary"></div>
+      <div class="field">
+        <span class="lbl">Tasks</span>
+        <ul id="wrapTasks" class="checklist"></ul>
+      </div>
+      <label>What did you get done?
+        <textarea id="wrapDone" rows="3" placeholder="One line per thing. Each line becomes a petal."></textarea>
+      </label>
+      <label>Next step when you come back
+        <input id="wrapNext" maxlength="140" placeholder="e.g. Write the failing test for the export edge case" />
+      </label>
+      <div class="field" id="wrapIntWrap">
+        <span class="lbl">Interruptions</span>
+        <ul id="wrapInts" class="intlog"></ul>
+      </div>
+      <div class="row end"><span class="muted" id="wrapCount"></span><button class="primary" id="wrapSave">Save work log</button></div>
+    </div>
+  </section>
+
+  <!-- TODAY -->
+  <section id="today" class="screen hidden">
+    <div class="gardenHead">
+      <div>
+        <h2>Today</h2>
+        <p class="sub" id="todayDate"></p>
+      </div>
+      <div class="gstats" id="todayStats"></div>
+    </div>
+    <div class="todayGrid">
+      <div class="panel">
+        <p class="eyebrow">Timeline</p>
+        <div id="timeline" class="timeline"></div>
+        <div class="row">
+          <button class="ghost" id="copyMd">Copy as Markdown</button>
+          <button class="ghost" id="exportCsv">Export CSV</button>
+        </div>
+      </div>
+      <div class="panel">
+        <p class="eyebrow">Last 7 days · focused hours</p>
+        <div id="weekChart" class="weekChart"></div>
+        <p class="hint"><span class="dot f"></span> focused <span class="dot m"></span> meetings</p>
+      </div>
+      <div class="panel standup">
+        <p class="eyebrow">Daily standup</p>
+        <textarea id="standupText" rows="10"></textarea>
+        <div class="row"><button class="ghost" id="standupRegen">Regenerate</button><button class="primary" id="standupCopy">Copy standup</button></div>
       </div>
     </div>
   </section>

@@ -20,11 +20,46 @@ const R_EYE = [362, 385, 387, 263, 373, 380];
 
 // How long (seconds) something must last before it counts, per study type.
 export const PROFILES = {
-  screen:  { away: 6, look: 8,  allowDown: 0,   phone: 3 },
-  coding:  { away: 6, look: 10, allowDown: 25,  phone: 3 }, // glancing at keyboard / notes is fine
-  lecture: { away: 6, look: 10, allowDown: 15,  phone: 3 },
-  paper:   { away: 6, look: 10, allowDown: 1e9, phone: 4 }, // looking down is the whole point
+  screen:  { away: 6, look: 8,  allowDown: 0,   phone: 3, sleepy: 1.5 },
+  coding:  { away: 6, look: 10, allowDown: 25,  phone: 3, sleepy: 1.5 }, // glancing at keyboard / notes is fine
+  lecture: { away: 6, look: 10, allowDown: 15,  phone: 3, sleepy: 1.5 },
+  paper:   { away: 6, look: 10, allowDown: 1e9, phone: 4, sleepy: 1.5 }, // looking down is the whole point
 };
+
+// Work profile: built for multi-monitor desks and office life. By default only "away from desk"
+// is flagged. Looking away / down and eyes-closing are never flagged (fatigue is still measured
+// so we can suggest a break). With `single` (one screen) looking away is flagged, generously.
+export function workProfile({ awaySec = 30, single = false } = {}) {
+  return {
+    away: Math.max(5, awaySec),
+    look: single ? 20 : Infinity,
+    allowDown: single ? 40 : Infinity,
+    phone: 3,
+    sleepy: Infinity,
+  };
+}
+
+// Yawn gate. A yawn is a LONG, slow mouth opening, so talking / eating / laughing must not count.
+//   - mouth must be open (ratio > OPEN) for > 2.5 s, or > 1.5 s with the eyes partly narrowed
+//   - if the mouth keeps opening and closing (>= 4 open/close flips in 4 s) you are talking: ignore
+export class YawnGate {
+  constructor() { this.reset(); }
+  reset() { this.openFor = 0; this.counted = false; this.isOpen = false; this.flips = []; this.talking = false; }
+  // now: ms, dt: s, mouth: ratio, eyeRatio: current EAR / calibrated EAR (1 = wide open eyes)
+  // returns true once at the moment a yawn is recognised
+  update(now, dt, mouth, eyeRatio = 1) {
+    const open = this.isOpen ? mouth > 0.3 : mouth > 0.45;           // hysteresis for flip counting
+    if (open !== this.isOpen) { this.isOpen = open; this.flips.push(now); }
+    while (this.flips.length && this.flips[0] < now - 4000) this.flips.shift();
+    this.talking = this.flips.length >= 4;
+    if (mouth > 0.55 && !this.talking) this.openFor += dt; else this.openFor = 0;
+    if (mouth <= 0.3) this.counted = false;
+    if (this.counted || this.talking) return false;
+    const narrowed = eyeRatio < 0.85;
+    if (this.openFor > 2.5 || (this.openFor > 1.5 && narrowed)) { this.counted = true; return true; }
+    return false;
+  }
+}
 
 export class FocusDetector {
   constructor(video) {
@@ -43,7 +78,8 @@ export class FocusDetector {
 
   reset() {
     this.calib = { n: 0, t: 0, ear: 0, yaw: 0, pitch: 0, done: false };
-    this.timers = { away: 0, look: 0, down: 0, phone: 0, closed: 0, yawn: 0 };
+    this.timers = { away: 0, look: 0, down: 0, phone: 0, closed: 0 };
+    this.yawnGate = new YawnGate();
     this.closedHist = [];   // [time, closed] for PERCLOS over last 60 s
     this.blinks = [];       // blink timestamps
     this.yawns = [];
@@ -56,9 +92,17 @@ export class FocusDetector {
     this.metrics = {};
   }
 
-  setProfile(name) { this.profile = PROFILES[name] || PROFILES.screen; }
+  // name: a study type, or 'work' (then opts = { awaySec, single })
+  setProfile(name, opts) { this.profile = name === 'work' ? workProfile(opts) : (PROFILES[name] || PROFILES.screen); }
 
-  setPhone(on) { this.phoneEnabled = !!on; }
+  // Forget running timers (not the calibration), e.g. after a meeting or a break.
+  clearTimers() {
+    this.timers = { away: 0, look: 0, down: 0, phone: 0, closed: 0 };
+    this.yawnGate.reset(); this.phoneHits = [];
+    this.last = performance.now(); this.lastVT = -1; this.vtAt = performance.now();
+  }
+
+  setPhone(on) { this.phoneEnabled = !!on; if (on) this.loadPhone(); }
 
   // Opens the camera (if needed) and loads models (only once). Safe to call every session.
   async start({ phone = true, onStatus = () => {} } = {}) {
@@ -66,6 +110,7 @@ export class FocusDetector {
     await this.openCamera(onStatus);
     await this.loadModels(onStatus);
     onStatus('');
+    this.loadPhone();                                   // phone model loads in the background
   }
 
   async openCamera(onStatus = () => {}) {
@@ -105,8 +150,14 @@ export class FocusDetector {
       try { this.face = await FaceLandmarker.createFromOptions(fileset, opts('GPU')); }
       catch { this.face = await FaceLandmarker.createFromOptions(fileset, opts('CPU')); }
     }
-    if (this.phoneEnabled && !this.phoneModel && !this.phoneFailed) {
-      onStatus('Loading phone model…');
+    this.modelsReady = true;
+  }
+
+  // The phone model is big; it must never delay calibration, so it loads in the background.
+  loadPhone() {
+    if (!this.phoneEnabled || this.phoneModel || this.phoneFailed || this.phoneLoading) return;
+    this.phoneLoading = true;
+    (async () => {
       try {
         await tf.ready();
         this.phoneModel = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
@@ -114,8 +165,8 @@ export class FocusDetector {
         this.phoneFailed = true;
         console.warn('Phone detection unavailable', e);
       }
-    }
-    this.modelsReady = true;
+      this.phoneLoading = false;
+    })();
   }
 
   // Stops the camera only. Models stay loaded so the next session starts fast.
@@ -192,8 +243,8 @@ export class FocusDetector {
       this.eyeWasClosed = closed;
       T.closed = closed ? T.closed + dt : 0;
 
-      T.yawn = mouth > 0.55 ? T.yawn + dt : 0;
-      if (T.yawn > 1.5 && T.yawn - dt <= 1.5) this.yawns.push(now);
+      if (this.yawnGate.update(now, dt, mouth, e / C.ear)) this.yawns.push(now);
+      m.talking = this.yawnGate.talking;
 
       T.away = 0;
       T.look = turned ? T.look + dt : Math.max(0, T.look - dt * 2);
@@ -242,7 +293,7 @@ export class FocusDetector {
     const P = this.profile;
     if (T.away > P.away) this.state = 'away';
     else if (T.phone > Math.max(0, P.phone - 3)) this.state = 'phone';  // already smoothed by 2-of-3 checks
-    else if (T.closed > 1.5) this.state = 'sleepy';
+    else if (T.closed > P.sleepy) this.state = 'sleepy';
     else if (T.look > P.look) this.state = 'lookingAway';
     else if (T.down > P.look + P.allowDown) this.state = 'lookingAway';
     else this.state = 'focused';

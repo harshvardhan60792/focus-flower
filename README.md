@@ -37,7 +37,19 @@ use **Garden → Export backup** to keep a copy.
 - The live session autosaves every 5 s; after a reload you can Resume, Finish & recall, or Discard.
 - If another app (Zoom/Meet) takes the camera, time stops counting as focused until you press Retry camera.
 
+## Work mode (Home → Study | Work)
+Built to run in the background all day while you code, write, email and attend meetings.
+- **Setup:** what you're working on, a quick task list (reorder with ↑ ↓; unfinished tasks from earlier work sessions appear as suggestions, and your "next step" is shown as a reminder). Timer: **Open** (counts up, no forced breaks; gentle suggestion every ~75 min or when tired), Flowtime, or Pomodoro.
+- **Detection (multi-monitor friendly):** only "Away from desk" (no face for 30 s, configurable) is flagged. Phone detection is off by default; "looking away" and "eyes closing" are never flagged unless you tick *Single screen* (then looking away counts after 20 s).
+- **Meeting (key M / button / widget):** pauses detection and releases the camera, counted as *Meeting* time; the flower neither grows nor greys. If another app takes the camera you're offered meeting mode.
+- **Interruption (key I / button / widget):** logs it (optionally colleague / call / chat / other). Not a penalty: for 90 s after, leaving or looking away isn't counted against you.
+- **Tasks:** current task in the HUD and widget; click it (or ✓ in the widget) to mark done and move to the next.
+- **Wrap-up:** tick tasks, write what you got done (prefilled), set the next step. Petals = done tasks + note lines.
+- **Today:** timeline, daily totals, 7-day chart, *Copy as Markdown*, *Export CSV*, and a Yesterday / Today / Blockers standup draft. Work flowers live here and never wilt; the Garden is for study only.
+- Yawn detection (both modes) ignores talking/eating: it needs a long open mouth (>2.5 s, or >1.5 s with narrowed eyes) and no rapid open/close.
+
 ## Files
+- `src/worklog.js`: work-log maths, Markdown, CSV, standup text
 - `src/ticker.worker.js`, `src/widget.js`: background ticker and the pop-out widget
 - `src/detector.js`: webcam focus detection
 - `src/flower.js`: the particle flower

@@ -5,7 +5,9 @@ import { openWidget, widgetSupported } from './widget.js';
 import {
   loadSessions, addSession, updateSession, deleteSession, dueAt, wiltOf,
   loadSettings, saveSettings, exportAll, importAll, INTERVALS, saveLive, loadLive, clearLive,
+  studySessions, workSessions, workSuggestions, pendingNextStep,
 } from './store.js';
+import { dayMarkdown, toCSV, standup, lastDays, sessionsOn, totals, dur, hhmm, dateLabel, isoDate, endOf, dayStart } from './worklog.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -39,7 +41,9 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
-const settings = { type: 'screen', mode: 'pomodoro', focusMin: 25, breakMin: 5, rounds: 2, useCam: true, usePhone: true, eyeBreak: true, nudgeSound: true, ...loadSettings() };
+const WORK_DEFAULTS = { timer: 'open', focusMin: 50, breakMin: 10, rounds: 4, useCam: true, usePhone: false, single: false, awaySec: 30, eyeBreak: false, nudgeSound: false };
+const settings = { appMode: 'study', type: 'screen', mode: 'pomodoro', focusMin: 25, breakMin: 5, rounds: 2, useCam: true, usePhone: true, eyeBreak: true, nudgeSound: true, ...loadSettings() };
+settings.work = { ...WORK_DEFAULTS, ...(settings.work || {}) };
 
 // What the background shows
 const scene = {
@@ -66,6 +70,7 @@ function go(name) {
   $$('.screen').forEach((el) => el.classList.toggle('hidden', el.id !== name));
   if (name === 'home') showHome();
   if (name === 'garden') showGarden();
+  if (name === 'today') showToday();
   scrollTo(0, 0);
 }
 document.addEventListener('click', (e) => {
@@ -102,11 +107,12 @@ function updateModeHint(v = modeChips.get()) {
 }
 function showHome() {
   setAccent(0);
+  applyAppMode();
   Object.assign(scene, {
     flower: scene.homeFlower || (scene.homeFlower = new Flower({ seed: 7, palette: 0, words: ['recall', 'focus', 'space it out', 'test yourself', 'rest', 'breathe', 'grow'], petals: 7 })),
     growth: 1, health: 1, bloom: 1, wilt: 0, targetWilt: 0, cx: () => (W > 860 ? W * 0.3 : W / 2), baseY: () => H * 1.02, scale: 0.78, dim: 0.75,
   });
-  const topics = [...new Set(loadSessions().map((s) => s.topic))];
+  const topics = [...new Set(studySessions().map((s) => s.topic))];
   $('#topics').innerHTML = topics.map((t) => `<option value="${esc(t)}">`).join('');
   for (const k of ['focusMin', 'breakMin', 'rounds']) $('#' + k).value = settings[k];
   for (const k of ['useCam', 'usePhone', 'eyeBreak', 'nudgeSound']) $('#' + k).checked = settings[k];
@@ -116,7 +122,7 @@ function showHome() {
   setIdleChrome();
 }
 function updateDueBadge() {
-  const n = loadSessions().filter((s) => dueAt(s) <= Date.now()).length;
+  const n = studySessions().filter((s) => dueAt(s) <= Date.now()).length;
   const b = $('#dueBadge');
   b.textContent = n; b.classList.toggle('hidden', !n);
 }
@@ -132,6 +138,94 @@ $('#setup').addEventListener('submit', (e) => {
   startSession($('#topic').value.trim() || 'Study', $('#goal').value.trim());
 });
 
+
+// ----- Study | Work switch + Work setup -----
+const isWork = () => settings.appMode === 'work';
+$('#modeSwitch').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  settings.appMode = b.dataset.v; saveSettings(settings); applyAppMode();
+});
+const wModeChips = chipGroup('wmode', settings.work.timer, () => updateWorkModeHint());
+function updateWorkModeHint(v = wModeChips.get()) {
+  $('#wPomoOpts').classList.toggle('hidden', v !== 'pomodoro');
+  $('#wModeHint').textContent = {
+    open: 'Counts up. No breaks forced; you get a gentle suggestion every ~75 minutes or when you look tired.',
+    flowtime: 'Work as long as it flows; a break is suggested when you tire or after ~75 minutes.',
+    pomodoro: 'Fixed blocks with breaks. Good for admin and tasks you keep putting off.',
+  }[v];
+}
+function applyAppMode() {
+  const work = isWork();
+  $$('#modeSwitch button').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.appMode));
+  $('#setup').classList.toggle('hidden', work);
+  $('#setupWork').classList.toggle('hidden', !work);
+  $('#heroTitle').innerHTML = work ? 'Do the work.<br />Let it <em>run quietly</em>.' : 'Grow a flower<br />from what you <em>remember</em>.';
+  $('#heroSub').textContent = work
+    ? 'A background-friendly work timer. It only notices when you leave your desk, steps aside for meetings, logs interruptions, and turns what you finished into a flower.'
+    : 'A study timer that notices when you drift, suggests breaks when you\'re tired, and turns the points you recall into petals.';
+  if (work) showWorkSetup();
+}
+
+let wTasks = [];                                     // task texts for the session being set up
+function renderWTasks() {
+  $('#wTaskList').innerHTML = wTasks.map((t, i) =>
+    `<li><span>${esc(t)}</span><button type="button" data-a="up" data-i="${i}" title="Move up">↑</button>` +
+    `<button type="button" data-a="down" data-i="${i}" title="Move down">↓</button>` +
+    `<button type="button" data-a="del" data-i="${i}" title="Remove">✕</button></li>`).join('');
+  const sug = workSuggestions().filter((t) => !wTasks.some((x) => x.toLowerCase() === t.toLowerCase()));
+  $('#wSuggest').innerHTML = sug.map((t) => `<button type="button" data-t="${esc(t)}" title="Unfinished from an earlier session">${esc(t)}</button>`).join('');
+}
+function addWTask(text) {
+  text = (text || '').trim();
+  if (!text || wTasks.some((x) => x.toLowerCase() === text.toLowerCase())) return;
+  wTasks.push(text); renderWTasks();
+}
+$('#wTaskAdd').onclick = () => { addWTask($('#wTaskIn').value); $('#wTaskIn').value = ''; $('#wTaskIn').focus(); };
+$('#wTaskIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#wTaskAdd').click(); } });
+$('#wTaskList').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const i = +b.dataset.i;
+  if (b.dataset.a === 'del') wTasks.splice(i, 1);
+  else if (b.dataset.a === 'up' && i > 0) [wTasks[i - 1], wTasks[i]] = [wTasks[i], wTasks[i - 1]];
+  else if (b.dataset.a === 'down' && i < wTasks.length - 1) [wTasks[i + 1], wTasks[i]] = [wTasks[i], wTasks[i + 1]];
+  renderWTasks();
+});
+$('#wSuggest').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) addWTask(b.dataset.t); });
+
+function showWorkSetup() {
+  const w = settings.work;
+  wModeChips.set(w.timer); updateWorkModeHint(w.timer);
+  $('#wFocusMin').value = w.focusMin; $('#wBreakMin').value = w.breakMin; $('#wRounds').value = w.rounds;
+  $('#wUseCam').checked = w.useCam; $('#wUsePhone').checked = w.usePhone; $('#wSingle').checked = w.single;
+  $('#wEye').checked = w.eyeBreak; $('#wSound').checked = w.nudgeSound; $('#wAway').value = w.awaySec;
+  $('#wIntents').innerHTML = [...new Set(workSessions().map((s) => s.topic))].map((t) => `<option value="${esc(t)}">`).join('');
+  renderWTasks();
+  const ns = pendingNextStep(), card = $('#nextStepCard');
+  if (ns) {
+    const ago = Math.max(0, Math.round((Date.now() - ns.date) / DAY));
+    card.innerHTML = `<span><b>Where you left off</b> · ${esc(ns.topic)} · ${ago ? ago + ' day' + (ago === 1 ? '' : 's') + ' ago' : 'earlier today'}</span>
+      <span>➜ ${esc(ns.nextStep)}</span>
+      <div class="row"><button type="button" class="ghost" id="nsAdd">Add as task</button><button type="button" class="ghost" id="nsOk">Got it</button></div>`;
+    card.classList.remove('hidden');
+    $('#nsAdd').onclick = () => { addWTask(ns.nextStep); updateSession(ns.id, (x) => { x.nextSeen = true; }); card.classList.add('hidden'); };
+    $('#nsOk').onclick = () => { updateSession(ns.id, (x) => { x.nextSeen = true; }); card.classList.add('hidden'); };
+  } else card.classList.add('hidden');
+}
+
+$('#setupWork').addEventListener('submit', (e) => {
+  e.preventDefault();
+  addWTask($('#wTaskIn').value); $('#wTaskIn').value = '';
+  Object.assign(settings.work, {
+    timer: wModeChips.get(), focusMin: +$('#wFocusMin').value || 50, breakMin: +$('#wBreakMin').value || 10, rounds: +$('#wRounds').value || 4,
+    useCam: $('#wUseCam').checked, usePhone: $('#wUsePhone').checked, single: $('#wSingle').checked,
+    eyeBreak: $('#wEye').checked, nudgeSound: $('#wSound').checked, awaySec: +$('#wAway').value || 30,
+  });
+  saveSettings(settings);
+  const ns = pendingNextStep(); if (ns) updateSession(ns.id, (x) => { x.nextSeen = true; });   // you've seen the reminder
+  startWorkSession($('#wIntent').value.trim() || 'Work', wTasks.splice(0));
+});
+
+
 // ---------- SESSION ----------
 // Timing is wall-clock based (Date.now()) and driven by a Web Worker ticker, so it stays
 // accurate when the tab is hidden. requestAnimationFrame is only used for drawing.
@@ -146,6 +240,7 @@ const STATUS_TEXT = {
   focused: 'Focused', away: 'Away from desk', phone: 'Phone in hand', lookingAway: 'Looking away',
   sleepy: 'Eyes closing', calibrating: 'Calibrating: look at your screen', off: 'Camera off: honour mode', paused: 'Paused',
   unknown: 'Camera not responding', camBusy: 'Camera busy / in a meeting', break: 'On a break',
+  meeting: 'In a meeting (not flagged)', interrupted: 'Interrupted (not counted)',
 };
 const NUDGES = {
   away: 'Your flower is waiting for you 🌱',
@@ -154,9 +249,13 @@ const NUDGES = {
   sleepy: 'Your eyes are closing. A short break will help more than pushing through.',
 };
 const GOOD = new Set(['focused', 'off']);                       // counts as focused
-const NEUTRAL = new Set(['calibrating', 'unknown', 'camBusy']);  // neither focused nor distracted
+// neither focused nor distracted. 'meeting' / 'interrupted' (Work) hold the flower still instead of greying it.
+const NEUTRAL = new Set(['calibrating', 'unknown', 'camBusy', 'meeting', 'interrupted']);
+const DISTRACTED = new Set(['away', 'phone', 'lookingAway', 'sleepy']);
 
 const distTotal = () => Object.values(S.dist).reduce((a, b) => a + b, 0);
+// flower growth 0..1: focus time (Work: plus a nudge for every finished task)
+const growthNow = () => clamp(S.focused / S.target + (S.kind === 'work' ? 0.08 * tasksDone() : 0));
 const scoreNow = () => { const d = S.focused + distTotal(); return d < 1 ? 100 : Math.round((S.focused / d) * 100); };
 // Shift phase timers forward (used while paused or during an eye break so they don't run down).
 function freeze(ms) { S.phaseStart += ms; if (S.phaseEnd) S.phaseEnd += ms; }
@@ -180,6 +279,7 @@ function notify(title, body, tag, force = false) {
 const FAV_COL = {
   focused: '#5fe0a0', lookingAway: '#ffbe5c', calibrating: '#ffbe5c', phone: '#ff6b6b', away: '#ff6b6b',
   sleepy: '#7aa8ff', paused: '#a39aa6', off: '#a39aa6', unknown: '#a39aa6', camBusy: '#a39aa6', break: '#8ad6c4', idle: '#ff5c8a',
+  meeting: '#b48cff', interrupted: '#ffbe5c',
 };
 const favCache = {};
 let favKey = '';
@@ -211,9 +311,12 @@ function clockText() {
 function updateChrome() {
   const k = statusKey();
   const clock = clockText();
+  const work = S.kind === 'work';
   document.title = S.paused ? `⏸ Paused · ${clock}`
     : S.phase === 'break' ? `Break ${clock}`
-      : `${clock} · ${S.mode === 'pomodoro' ? 'Focus' : 'Flow'} · ✿ ${scoreNow()}%`;
+      : S.meeting ? `📞 Meeting · ${clock}`
+        : work ? `${clock} · ${S.mode === 'pomodoro' ? 'Work' : S.mode === 'open' ? 'Open' : 'Flow'} · ✓ ${tasksDone()}/${S.tasks.length}`
+          : `${clock} · ${S.mode === 'pomodoro' ? 'Focus' : 'Flow'} · ✿ ${scoreNow()}%`;
   setFavicon(k);
 }
 function setIdleChrome() { document.title = 'Focus Flower'; setFavicon('idle'); }
@@ -225,6 +328,7 @@ async function startSession(topic, goal) {
   for (const k of Object.keys(S)) delete S[k];            // fresh state
   Object.assign(S, {
     active: true, finishing: false, id: 's' + now.toString(36), topic, goal, palette, seed: now % 100000,
+    kind: 'study', sound: settings.nudgeSound, eye: settings.eyeBreak,
     type: settings.type, mode: settings.mode, cam: settings.useCam, phone: settings.usePhone,
     focusSec: settings.focusMin * 60, breakSec: settings.breakMin * 60, rounds: settings.rounds,
     round: 1, phase: 'focus', phaseStart: now, phaseEnd: null, eyeEnd: 0, lastTick: now,
@@ -239,17 +343,119 @@ async function startSession(topic, goal) {
   await bootSession(false);
 }
 
+// Work session: same engine as Study, with tasks, meetings and interruptions on top.
+async function startWorkSession(intent, tasks) {
+  const w = settings.work;
+  const palette = loadSessions().length % PALETTES.length;
+  const now = Date.now();
+  for (const k of Object.keys(S)) delete S[k];
+  Object.assign(S, {
+    active: true, finishing: false, kind: 'work', id: 'w' + now.toString(36), topic: intent, goal: '', palette, seed: now % 100000,
+    type: 'work', mode: w.timer, cam: w.useCam, phone: w.usePhone, single: w.single, awaySec: w.awaySec,
+    sound: w.nudgeSound, eye: w.eyeBreak, startedAt: now,
+    focusSec: w.focusMin * 60, breakSec: w.breakMin * 60, rounds: w.rounds,
+    round: 1, phase: 'focus', phaseStart: now, phaseEnd: null, eyeEnd: 0, lastTick: now,
+    total: 0, focused: 0, unknown: 0, neutral: 0, calibT: 0, paused: false,
+    dist: { away: 0, phone: 0, lookingAway: 0, sleepy: 0 }, events: [], cur: null,
+    state: w.useCam ? 'calibrating' : 'off', fatigue: 0, fatiguePeak: 0,
+    sinceEye: 0, tiredT: 0, tiredOffered: false, breaks: 0, noise: false,
+    meeting: false, meetingSec: 0, meetings: 0, interruptedSec: 0, graceUntil: 0, sinceSuggest: 0,
+    interruptions: [], tasks: tasks.map((text, i) => ({ id: i + 1, text, done: false })),
+  });
+  S.phaseEnd = S.mode === 'pomodoro' ? now + S.focusSec * 1000 : null;
+  S.target = S.mode === 'pomodoro' ? S.focusSec * S.rounds : 3600;
+  askNotify();
+  await bootSession(false);
+}
+
+// ----- Work: tasks, meetings, interruptions -----
+const isWorkS = () => S.active && S.kind === 'work';
+const currentTask = () => S.tasks?.find((t) => !t.done);
+const tasksDone = () => (S.tasks || []).filter((t) => t.done).length;
+function completeTask() {
+  const t = currentTask(); if (!isWorkS() || !t) return;
+  t.done = true; t.doneAt = Date.now();
+  if (S.sound) chime('soft');
+  toast('✓ ' + t.text, 1800);
+  refresh(); widget?.update(); persist();
+}
+function addSessionTask(text) {
+  text = (text || '').trim(); if (!isWorkS() || !text) return;
+  S.tasks.push({ id: Date.now(), text, done: false });
+  refresh(); widget?.update(); persist();
+}
+$('#taskBtn').onclick = completeTask;
+$('#taskAdd').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); addSessionTask(e.target.value); e.target.value = ''; }
+  e.stopPropagation();
+});
+
+async function resumeCamera() {
+  if (!S.cam || !detector || S.retrying) return;
+  S.retrying = true;
+  try { await detector.start({ phone: S.phone }); detector.clearTimers(); }
+  catch { S.retryAt = Date.now(); }                       // tick() shows "camera busy" and keeps retrying
+  S.retrying = false;
+}
+function setMeeting(on = !S.meeting) {
+  if (!isWorkS() || S.phase === 'break' || on === !!S.meeting) return;
+  S.meeting = on;
+  closeEvent(); hideNudge();
+  if (on) {
+    S.meetings++; S.busy = false;
+    if (S.cam) detector?.stop();                           // let the meeting app have the camera
+    S.state = 'meeting';
+  } else {
+    S.state = S.cam ? 'calibrating' : 'off';
+    resumeCamera();
+  }
+  S.lastTick = Date.now();
+  if (S.sound) chime('soft');
+  toast(on ? '📞 Meeting mode: nothing is flagged, the flower holds still.' : 'Back to work. Detection resumed.', 2400);
+  refresh(); widget?.update(); persist();
+}
+$('#meetBtn').onclick = () => setMeeting();
+$('#camMeeting').onclick = () => setMeeting(true);
+
+let reasonTimer = null;
+function logInterruption(reason = '') {
+  if (!isWorkS() || S.phase === 'break') return;
+  const it = { at: Date.now(), reason };
+  S.interruptions.push(it);
+  S.graceUntil = it.at + 90000;                           // looking/walking away right now isn't penalised
+  closeEvent(); hideNudge();
+  const box = $('#intReason');
+  box.innerHTML = '<span class="muted small">Logged. Who/what?</span>' +
+    ['colleague', 'call', 'chat', 'other'].map((r) => `<button type="button" data-r="${r}">${r}</button>`).join('');
+  box.classList.remove('hidden');
+  box.onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    it.reason = b.dataset.r; box.classList.add('hidden'); persist(); toast('⚡ ' + it.reason, 1200);
+  };
+  clearTimeout(reasonTimer); reasonTimer = setTimeout(() => box.classList.add('hidden'), 8000);
+  refresh(); widget?.update(); persist();
+}
+$('#intBtn').onclick = () => logInterruption();
+
 // Shared by new + resumed sessions: builds the UI and starts the ticker / camera.
 async function bootSession(resumed) {
   setAccent(S.palette);
   scene.flower = new Flower({ seed: S.seed, palette: S.palette, petals: 8, density: 0.8 });
-  Object.assign(scene, { growth: resumed ? clamp(S.focused / S.target) : 0, health: 1, bloom: 0, wilt: 0, targetWilt: 0, cx: () => W / 2, baseY: () => H * 0.9, scale: 1.05, dim: 1 });
+  Object.assign(scene, { growth: resumed ? growthNow() : 0, health: 1, bloom: 0, wilt: 0, targetWilt: 0, cx: () => W / 2, baseY: () => H * 0.9, scale: 1.05, dim: 1 });
   $('#sTopic').textContent = S.topic;
   $('#sGoal').textContent = S.goal ? '🎯 ' + S.goal : '';
+  const work = S.kind === 'work';
+  $('#workBlock').classList.toggle('hidden', !work);
+  $$('.workOnly').forEach((el) => el.classList.toggle('hidden', !work));
+  $('#intReason').classList.add('hidden');
+  $('#scoreLbl').textContent = work ? 'interruptions' : 'focus score';
+  $('#growLbl').textContent = work ? 'tasks done' : 'grown';
+  $('#endBtn').textContent = work ? 'Finish & wrap up' : 'Finish & recall';
   $('#breakBtn').textContent = S.mode === 'pomodoro' ? 'Break now' : 'Take break';
   $('#noiseBtn').classList.remove('on'); $('#noiseBtn').textContent = '🔈 Noise';
   $('#pauseBtn').textContent = S.paused ? 'Resume' : 'Pause';
   $('#mirrorBox').classList.toggle('hidden', !S.cam);
+  $('#meetBtn').textContent = S.meeting ? '📞 End meeting' : '📞 Meeting';
   $('#overlay').classList.add('hidden');
   $('#camNotice').classList.add('hidden');
   hideNudge();
@@ -267,7 +473,9 @@ async function bootSession(resumed) {
 async function startCamera() {
   detector ||= new FocusDetector(video);
   detector.reset();
-  detector.setProfile(S.type);
+  if (S.kind === 'work') detector.setProfile('work', { awaySec: S.awaySec, single: S.single });
+  else detector.setProfile(S.type);
+  if (S.meeting) return;                                   // resumed in the middle of a meeting: camera stays free
   try {
     setStatus('calibrating', 'Starting camera…');
     await detector.start({ phone: S.phone, onStatus: (msg) => msg && setStatus('calibrating', msg) });
@@ -279,7 +487,7 @@ async function startCamera() {
       toast('Camera is busy (meeting app?). Retrying in the background.', 4000);
     } else {
       detector.stop();
-      S.cam = false; S.state = 'off';
+      S.cam = false; S.state = S.meeting ? 'meeting' : 'off';
       $('#mirrorBox').classList.add('hidden');
       toast('Camera not available, so continuing in honour mode.', 4000);
     }
@@ -342,10 +550,11 @@ function showResumeCard() {
   if (live && (Date.now() - live.savedAt > LIVE_MAX_AGE || !live.S?.id)) { clearLive(); }
   else if (live) {
     const ago = Math.max(1, Math.round((Date.now() - live.savedAt) / 60000));
-    el.innerHTML = `<b>Resume session on ${esc(live.S.topic)}?</b>
-      <span class="muted small">${mins(live.S.focused)} focused · saved ${ago < 90 ? ago + ' min' : Math.round(ago / 60) + ' h'} ago</span>
+    const lw = live.S.kind === 'work';
+    el.innerHTML = `<b>Resume ${lw ? 'work' : 'session'} on ${esc(live.S.topic)}?</b>
+      <span class="muted small">${mins(live.S.focused)} focused${lw ? ` · ${(live.S.tasks || []).filter((t) => t.done).length}/${(live.S.tasks || []).length} tasks` : ''} · saved ${ago < 90 ? ago + ' min' : Math.round(ago / 60) + ' h'} ago</span>
       <div class="row"><button class="primary" id="rsResume">Resume</button>
-      <button class="ghost" id="rsFinish">Finish &amp; recall</button>
+      <button class="ghost" id="rsFinish">${lw ? 'Finish &amp; wrap up' : 'Finish &amp; recall'}</button>
       <button class="ghost" id="rsDiscard">Discard</button></div>`;
     el.classList.remove('hidden');
     $('#rsResume').onclick = () => resumeSession(live, false);
@@ -360,6 +569,7 @@ async function resumeSession(live, finish) {
   const closedFor = now - live.savedAt;                    // time the page was closed doesn't count
   for (const k of Object.keys(S)) delete S[k];
   Object.assign(S, live.S, { active: true, retrying: false });
+  S.sound ??= settings.nudgeSound; S.eye ??= settings.eyeBreak;          // sessions saved by round 1
   S.phaseStart += closedFor;
   if (S.phaseEnd) S.phaseEnd += closedFor;
   if (S.eyeEnd) S.eyeEnd += closedFor;
@@ -398,9 +608,12 @@ $('#noiseBtn').onclick = () => {
 };
 $('#endBtn').onclick = () => endSession();
 addEventListener('keydown', (e) => {
-  if (screen !== 'session' || !S.active || e.target !== document.body) return;
-  if (e.code === 'Space') { e.preventDefault(); $('#pauseBtn').click(); }
-  else if (e.code === 'KeyW' && !e.ctrlKey && !e.metaKey && !e.altKey) toggleWidget();
+  if (screen !== 'session' || !S.active || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if (e.code === 'Space') { if (e.target === document.body) { e.preventDefault(); $('#pauseBtn').click(); } }
+  else if (e.ctrlKey || e.metaKey || e.altKey) return;
+  else if (e.code === 'KeyW') toggleWidget();
+  else if (e.code === 'KeyM') setMeeting();
+  else if (e.code === 'KeyI') logInterruption();
 });
 
 function closeEvent() {
@@ -410,8 +623,9 @@ function closeEvent() {
 // ----- breaks -----
 function startBreak(at = Date.now(), auto = false) {
   if (S.phase === 'break') return;
+  if (S.meeting) setMeeting(false);
   closeEvent();
-  S.eyeEnd = 0;
+  S.eyeEnd = 0; S.sinceSuggest = 0;
   const worked = (at - S.phaseStart) / 1000;
   S.phase = 'break'; S.phaseStart = at; S.breaks++;
   S.breakLen = S.mode === 'pomodoro'
@@ -420,7 +634,7 @@ function startBreak(at = Date.now(), auto = false) {
   S.phaseEnd = at + S.breakLen * 1000;
   S.tiredT = 0; S.tiredOffered = false;
   hideNudge();
-  if (settings.nudgeSound) chime('soft');
+  if (S.sound) chime('soft');
   if (auto) notify('Focus block done 🌸', `Break started: ${mins(S.breakLen)}. Step away from the screen.`, 'phase');
   showBreakOverlay();
 }
@@ -449,9 +663,9 @@ function endBreak(at = Date.now(), auto = false) {
   if (S.mode === 'pomodoro') S.round++;
   if (S.mode === 'pomodoro' && S.round > S.rounds) { endSession(); return; }
   S.phaseEnd = S.mode === 'pomodoro' ? at + S.focusSec * 1000 : null;
-  if (settings.nudgeSound) chime(auto ? 'done' : 'soft');
+  if (S.sound) chime(auto ? 'done' : 'soft');
   if (auto) notify('Break over', 'Back to it. Your flower is waiting 🌱', 'phase');
-  detector?.reset();
+  if (S.kind === 'work') detector?.clearTimers(); else detector?.reset();
 }
 
 function startEyeBreak() {
@@ -471,7 +685,7 @@ function showEyeOverlay() {
 }
 function endEyeBreak(chimeToo = true) {
   S.eyeEnd = 0; closeOverlay();
-  if (chimeToo && settings.nudgeSound) chime('soft');
+  if (chimeToo && S.sound) chime('soft');
 }
 
 // ----- the clock -----
@@ -495,9 +709,14 @@ function tick() {
   if (S.paused) { freeze(dtMs); S.lastTick = now; refresh(); widget?.update(); return; }
 
   // Detection can't have run during a gap: that time is 'unknown' (not focused) unless the camera is off.
-  const det = !gap && S.phase === 'focus' && !S.eyeEnd ? readDetector() : null;
+  const det = !gap && S.phase === 'focus' && !S.eyeEnd && !S.meeting ? readDetector() : null;
   const fallbackState = S.cam ? (gap ? 'unknown' : 'calibrating') : 'off';
-  advance(now, () => (gap ? (S.cam ? 'unknown' : 'off') : (det ?? fallbackState)));
+  advance(now, () => {
+    if (S.meeting) return 'meeting';
+    const st = gap ? (S.cam ? 'unknown' : 'off') : (det ?? fallbackState);
+    // just after you log an interruption, leaving the desk / looking away isn't held against you
+    return S.kind === 'work' && now < S.graceUntil && DISTRACTED.has(st) ? 'interrupted' : st;
+  });
   if (!S.active) return;
   if (gap) S.sinceEye = 0;
 
@@ -505,13 +724,16 @@ function tick() {
   if (S.phase === 'focus' && !S.eyeEnd && det) {
     // camera taken by another app: retry every 15 s
     if (det === 'camBusy') {
-      if (!S.busy) { S.busy = true; S.retryAt = now; notify('Camera busy', 'Another app (meeting?) is using the camera. Focus time pauses counting.', 'cam'); }
+      if (!S.busy) {
+        S.busy = true; S.retryAt = now;
+        notify('Camera busy', S.kind === 'work' ? 'Another app took the camera. In a meeting? Open Focus Flower and switch to meeting mode (M).' : 'Another app (meeting?) is using the camera. Focus time pauses counting.', 'cam');
+      }
       if (!S.retrying && now - S.retryAt > 15000) retryCamera();
     } else S.busy = false;
 
     // fatigue-aware break suggestion
     if (S.fatigue > 0.5) S.tiredT += dt; else S.tiredT = Math.max(0, S.tiredT - dt);
-    const longFlow = S.mode === 'flowtime' && (now - S.phaseStart) > 90 * 60000;
+    const longFlow = S.kind !== 'work' && S.mode === 'flowtime' && (now - S.phaseStart) > 90 * 60000;
     if (!S.tiredOffered && (S.tiredT > 20 || longFlow) && !S.cur) {
       S.tiredOffered = true;
       showNudge(`${longFlow ? 'You\'ve been going for 90 minutes.' : 'You look tired (more eye closing and yawns).'} A break now will make the next block better.<br><button class="primary" id="tiredBreak">Take a break</button>`);
@@ -520,8 +742,17 @@ function tick() {
     }
   }
 
+  // Work, Open / Flowtime: a gentle (dismissable) break suggestion every ~75 min, again every hour after that
+  if (S.kind === 'work' && S.mode !== 'pomodoro' && S.phase === 'focus' && !S.meeting && S.sinceSuggest > 75 * 60 && !S.cur) {
+    S.sinceSuggest = 15 * 60;
+    showNudge(`You've worked a good stretch. Stand up, drink water, rest your eyes.<br><button class="primary" id="gentleBreak">Take a break</button> <button class="ghost" id="gentleLater">Later</button>`);
+    $('#gentleBreak').onclick = () => startBreak();
+    $('#gentleLater').onclick = hideNudge;
+    notify('Time for a break?', 'You\'ve been working for over an hour. A short break helps.', 'tired');
+  }
+
   // 20-20-20 reminder (screen-based study types)
-  if (settings.eyeBreak && S.type !== 'paper' && S.phase === 'focus' && !S.eyeEnd && S.sinceEye >= 20 * 60) startEyeBreak();
+  if (S.eye && !S.meeting && S.type !== 'paper' && S.phase === 'focus' && !S.eyeEnd && S.sinceEye >= 20 * 60) startEyeBreak();
 
   S.lastTick = now;
   refresh();
@@ -551,8 +782,9 @@ function advance(now, stateOf) {
 
 function onPhaseEnd(at) {
   if (S.phase === 'break') { endBreak(at, true); return; }
+  if (S.kind === 'work' && S.meeting) { S.phaseEnd = at + 60000; return; }   // don't end a block in the middle of a meeting
   if (S.round >= S.rounds) {
-    if (settings.nudgeSound) chime('done');
+    if (S.sound) chime('done');
     notify('Session complete 🌸', 'Open Focus Flower to write down what you remember.', 'phase', true);
     endSession();
   } else startBreak(at, true);
@@ -563,7 +795,13 @@ function account(dt, state) {
   if (dt <= 0) return;
   S.total += dt;
   if (S.phase !== 'focus') return;
-  S.sinceEye += dt;
+  if (state === 'meeting' || state === 'interrupted') {       // Work: counted separately, neither focus nor distraction
+    if (state === 'meeting') S.meetingSec += dt; else S.interruptedSec += dt;
+    if (S.cur) { closeEvent(); hideNudge(); }
+    S.state = state; S.sinceSuggest += state === 'meeting' ? 0 : dt;
+    return;
+  }
+  S.sinceEye += dt; S.sinceSuggest += dt;
   if (GOOD.has(state)) S.focused += dt;
   else if (state === 'calibrating') {
     // calibration counts as focus for the first 10 s only; after that it's neutral
@@ -576,7 +814,7 @@ function account(dt, state) {
       closeEvent();
       S.cur = { type: state, at: S.total, dur: 0 };
       showNudge(NUDGES[state]);
-      if (settings.nudgeSound) chime(state === 'sleepy' || state === 'phone' ? 'alert' : 'soft');
+      if (S.sound) chime(state === 'sleepy' || state === 'phone' ? 'alert' : 'soft');
     }
     S.cur.dur += dt;
     if (S.cur.dur > 60 && !S.cur.notified) {
@@ -592,21 +830,38 @@ function refresh() {
   if (!S.active) return;
   const pomo = S.mode === 'pomodoro';
   const brk = S.phase === 'break';
+  const work = S.kind === 'work';
   const p = $('#phase');
-  p.textContent = brk ? 'Break' : (pomo ? 'Focus' : 'Flow');
+  p.textContent = brk ? 'Break' : S.meeting ? 'Meeting' : (pomo ? 'Focus' : work && S.mode === 'open' ? 'Open' : 'Flow');
   p.classList.toggle('break', brk);
   $('#clock').textContent = clockText();
-  $('#round').textContent = pomo ? `Round ${Math.min(S.round, S.rounds)} of ${S.rounds}` : `Break suggested when you tire · ${S.breaks} breaks`;
+  $('#round').textContent = pomo ? `Round ${Math.min(S.round, S.rounds)} of ${S.rounds}`
+    : work ? `${mins(S.meetingSec)} in meetings · ${S.breaks} breaks`
+      : `Break suggested when you tire · ${S.breaks} breaks`;
   $('#focusedTxt').textContent = mins(S.focused);
-  $('#scoreTxt').textContent = scoreNow() + '%';
-  $('#growTxt').textContent = Math.round(clamp(S.focused / S.target) * 100) + '%';
+  if (work) {
+    $('#scoreTxt').textContent = S.interruptions.length;
+    $('#growTxt').textContent = `${tasksDone()}/${S.tasks.length}`;
+    const t = currentTask();
+    $('#taskTxt').textContent = t ? t.text : S.tasks.length ? 'All tasks done 🎉' : 'No tasks yet. Add one below.';
+    $('#taskBtn .chk').textContent = t ? '○' : '✓';
+    $('#taskBtn').disabled = !t;
+    $('#meetBtn').textContent = S.meeting ? '📞 End meeting' : '📞 Meeting';
+    $('#meetBtn').classList.toggle('on', !!S.meeting);
+    $('#meetBtn').disabled = brk;
+    $('#intBtn').disabled = brk;
+  } else {
+    $('#scoreTxt').textContent = scoreNow() + '%';
+    $('#growTxt').textContent = Math.round(clamp(S.focused / S.target) * 100) + '%';
+  }
+  $('#camMeeting').classList.toggle('hidden', !work);
   $('#breakBtn').disabled = brk;
   $('#fatigueBar').style.width = Math.round((1 - S.fatigue) * 100) + '%';
   const bc = $('#breakClock'); if (bc) bc.textContent = fmt(Math.ceil((S.phaseEnd - S.lastTick) / 1000));
   const ec = $('#eyeClock'); if (ec && S.eyeEnd) ec.textContent = Math.max(0, Math.ceil((S.eyeEnd - S.lastTick) / 1000));
   const k = statusKey();
   if (k !== S.shownKey) setStatus(k);
-  $('#camNotice').classList.toggle('hidden', S.state !== 'camBusy' || S.paused);
+  $('#camNotice').classList.toggle('hidden', S.state !== 'camBusy' || S.paused || !!S.meeting);
   updateChrome();
 }
 
@@ -614,21 +869,26 @@ function refresh() {
 const widgetActions = {
   togglePause,
   takeBreak: () => startBreak(),
+  completeTask, toggleMeeting: () => setMeeting(), interrupt: () => logInterruption(),
   finish: () => {
+    const work = S.kind === 'work';
     endSession();
     window.focus();                                          // may be ignored by the browser
-    notify('Open Focus Flower to recall', 'Your session is finished. Write down what you remember.', 'finish', true);
+    notify(work ? 'Open Focus Flower to wrap up' : 'Open Focus Flower to recall', work ? 'Your work session is finished. Log what you got done.' : 'Your session is finished. Write down what you remember.', 'finish', true);
   },
 };
 function widgetModel() {
   if (!S.active) return null;
   const brk = S.phase === 'break';
   const k = statusKey();
+  const work = S.kind === 'work';
+  const t = work ? currentTask() : null;
   return {
-    phaseLabel: brk ? 'Break' : (S.mode === 'pomodoro' ? 'Focus' : 'Flow'), isBreak: brk,
+    work: work ? { task: t ? t.text : S.tasks.length ? 'All tasks done 🎉' : 'No task set', canDone: !!t, done: tasksDone(), total: S.tasks.length, ints: S.interruptions.length, meeting: !!S.meeting } : null,
+    phaseLabel: brk ? 'Break' : S.meeting ? 'Meeting' : (S.mode === 'pomodoro' ? 'Focus' : work && S.mode === 'open' ? 'Open' : 'Flow'), isBreak: brk,
     clock: clockText(), state: k, statusText: STATUS_TEXT[k] || k, paused: S.paused,
     score: scoreNow(), grown: Math.round(clamp(S.focused / S.target) * 100),
-    seed: S.seed, palette: S.palette, growth: clamp(S.focused / S.target),
+    seed: S.seed, palette: S.palette, growth: growthNow(),
     healthy: S.paused || brk || GOOD.has(S.state) || NEUTRAL.has(S.state),
   };
 }
@@ -673,9 +933,9 @@ const small = document.createElement('canvas');
 small.width = 48; small.height = 30;
 const sctx = small.getContext('2d', { willReadFrequently: true });
 const RAMP = ' .:-=+*#%@';
-const STATE_COL = { unknown: '#a39aa6', camBusy: '#a39aa6', break: '#a39aa6', focused: '#5fe0a0', calibrating: '#ffbe5c', lookingAway: '#ffbe5c', phone: '#ff6b6b', away: '#ff6b6b', sleepy: '#7aa8ff', paused: '#a39aa6', off: '#a39aa6' };
+const STATE_COL = { meeting: '#b48cff', interrupted: '#ffbe5c', unknown: '#a39aa6', camBusy: '#a39aa6', break: '#a39aa6', focused: '#5fe0a0', calibrating: '#ffbe5c', lookingAway: '#ffbe5c', phone: '#ff6b6b', away: '#ff6b6b', sleepy: '#7aa8ff', paused: '#a39aa6', off: '#a39aa6' };
 function drawMirror() {
-  if (!S.cam || video.readyState < 2 || document.hidden || S.state === 'camBusy') return;
+  if (!S.cam || video.readyState < 2 || document.hidden || S.state === 'camBusy' || S.meeting) return;
   sctx.save(); sctx.scale(-1, 1);
   sctx.drawImage(video, -small.width, 0, small.width, small.height);
   sctx.restore();
@@ -708,6 +968,7 @@ function endSession() {
   closeWidget();
   closeOverlay(); hideNudge();
   $('#camNotice').classList.add('hidden');
+  if (S.kind === 'work') { S.meeting = false; persist(); showWrapup(); return; }
   persist();                                   // keep until the flower is planted (reload-safe)
   screen = 'recall';
   $$('.screen').forEach((el) => el.classList.toggle('hidden', el.id !== 'recall'));
@@ -718,6 +979,119 @@ function endSession() {
     onDone: (pts) => { S.points = pts; showReflect(); },
   });
 }
+
+// ---------- WORK: WRAP-UP ----------
+let wrapDirty = false;
+function showWrapup() {
+  setIdleChrome();
+  document.title = 'Wrap-up · Focus Flower';
+  screen = 'wrapup';
+  $$('.screen').forEach((el) => el.classList.toggle('hidden', el.id !== 'wrapup'));
+  setAccent(S.palette);
+  Object.assign(scene, { flower: new Flower({ seed: S.seed, palette: S.palette, petals: 8, density: 0.8 }), growth: growthNow(), health: 1, bloom: 1, wilt: 0, targetWilt: 0, cx: () => (W > 860 ? W * 0.82 : W / 2), baseY: () => H * 1.0, scale: 0.8, dim: 0.5 });
+  scene.targetGrowth = undefined;
+  $('#wrapTitle').textContent = S.topic;
+  $('#wrapTasks').innerHTML = S.tasks.length
+    ? S.tasks.map((t, i) => `<li><label><input type="checkbox" data-i="${i}" ${t.done ? 'checked' : ''}/> <span>${esc(t.text)}</span></label></li>`).join('')
+    : '<li class="muted small">No tasks this session. Write what you did below.</li>';
+  $('#wrapInts').innerHTML = S.interruptions.map((x) => `<li>${hhmm(x.at)} · ${esc(x.reason || 'no reason')}</li>`).join('');
+  $('#wrapNext').value = '';
+  wrapDirty = false;
+  syncWrapDone(true);
+  renderWrapSummary();
+}
+const wrapDoneTasks = () => $$('#wrapTasks input').filter((b) => b.checked).map((b) => S.tasks[+b.dataset.i].text);
+function syncWrapDone(force) {
+  if (wrapDirty && !force) return;
+  $('#wrapDone').value = wrapDoneTasks().join('\n');
+  updateWrapCount();
+}
+function wrapPoints() {
+  const seen = new Set();
+  return linesOf($('#wrapDone').value).filter((l) => { const k = l.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+function updateWrapCount() { const n = wrapPoints().length; $('#wrapCount').textContent = `${n} petal${n === 1 ? '' : 's'}`; }
+function renderWrapSummary() {
+  $('#wrapSummary').innerHTML = `
+    <div><b>${mins(S.focused)}</b><span>focused</span></div>
+    <div><b>${mins(S.meetingSec)}</b><span>in meetings</span></div>
+    <div><b>${wrapDoneTasks().length}/${S.tasks.length}</b><span>tasks done</span></div>
+    <div><b>${S.interruptions.length}</b><span>interruptions</span></div>`;
+}
+$('#wrapTasks').addEventListener('change', () => { syncWrapDone(); renderWrapSummary(); });
+$('#wrapDone').addEventListener('input', () => { wrapDirty = true; updateWrapCount(); });
+$('#wrapSave').onclick = () => {
+  const now = Date.now();
+  const checked = new Set($$('#wrapTasks input').filter((b) => b.checked).map((b) => +b.dataset.i));
+  S.tasks.forEach((t, i) => { t.done = checked.has(i); if (t.done && !t.doneAt) t.doneAt = now; if (!t.done) delete t.doneAt; });
+  const points = wrapPoints();
+  const session = {
+    id: S.id, kind: 'work', topic: S.topic, goal: '', date: S.startedAt || now, end: now, type: 'work', mode: S.mode,
+    focused: Math.round(S.focused), total: Math.round(S.total), meeting: Math.round(S.meetingSec), score: scoreNow(),
+    distractions: Object.fromEntries(Object.entries(S.dist).map(([k, v]) => [k, Math.round(v)])),
+    events: S.events.length, fatiguePeak: +S.fatiguePeak.toFixed(2),
+    tasks: S.tasks.map((t) => ({ text: t.text, done: t.done, doneAt: t.doneAt })),
+    interruptions: S.interruptions.map((x) => ({ at: x.at, reason: x.reason })),
+    notes: points.join('\n'), nextStep: $('#wrapNext').value.trim(),
+    points, goalMet: '', nextTime: '',
+    palette: S.palette, seed: S.seed, growth: Math.max(0.55, growthNow()), stage: 0, lastReview: null, reviews: [],
+  };
+  addSession(session);
+  S.finishing = false; clearLive();
+  showBloom(session, 'new');
+};
+
+// ---------- WORK: TODAY ----------
+function showToday() {
+  setAccent(0);
+  Object.assign(scene, { dim: 0.18, flower: scene.homeFlower || scene.flower, growth: 1, health: 1, bloom: 1, wilt: 0, targetWilt: 0, cx: () => W * 0.85, baseY: () => H * 1.02, scale: 0.7 });
+  const all = workSessions();
+  const now = Date.now();
+  const list = sessionsOn(all, now);
+  const t = totals(list);
+  $('#todayDate').textContent = dateLabel(now);
+  $('#todayStats').innerHTML = `
+    <div><b>${dur(t.focused)}</b><span>focused</span></div>
+    <div><b>${dur(t.meeting)}</b><span>meetings</span></div>
+    <div><b>${t.tasksDone}</b><span>tasks done</span></div>
+    <div><b>${t.interruptions}</b><span>interruptions</span></div>`;
+  $('#timeline').innerHTML = list.length ? list.map((s) => `
+    <div class="tl">
+      <span class="when">${hhmm(s.date)} – ${hhmm(endOf(s))}</span>
+      <span class="what">${esc(s.topic)}</span>
+      <span class="meta">focused ${dur(s.focused)} · meetings ${dur(s.meeting)} · ⚡ ${(s.interruptions || []).length} · ✓ ${(s.tasks || []).filter((k) => k.done).length}/${(s.tasks || []).length}</span>
+      ${(s.tasks || []).length ? `<span class="tasks">${s.tasks.map((k) => `<span class="${k.done ? 'done' : ''}">${k.done ? '✓' : '○'} ${esc(k.text)}</span>`).join('<br>')}</span>` : ''}
+      ${s.nextStep ? `<span class="meta">➜ next: ${esc(s.nextStep)}</span>` : ''}
+    </div>`).join('') : '<p class="muted">No work sessions yet today. Start one from Home → Work.</p>';
+  const days = lastDays(all, 7, now);
+  const maxH = Math.max(3600, ...days.map((d) => d.focused + d.meeting));
+  $('#weekChart').innerHTML = days.map((d, i) => {
+    const fh = (d.focused / maxH) * 100, mh = (d.meeting / maxH) * 100;
+    const label = new Date(d.day).toLocaleDateString('en-GB', { weekday: 'short' });
+    return `<div class="bar ${i === 6 ? 'today' : ''}" title="${dateLabel(d.day)}: ${dur(d.focused)} focused, ${dur(d.meeting)} meetings">
+      <b>${(d.focused / 3600).toFixed(1)}</b>
+      <div class="stack"><i class="f" style="height:${fh}%"></i><i class="m" style="height:${mh}%"></i></div><span>${label}</span></div>`;
+  }).join('');
+  $('#standupText').value = standup(all, now);
+}
+async function copyText(text) {
+  window.__ff.lastCopied = text;
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch {
+    const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch { /* ignore */ }
+    ta.remove(); return ok;
+  }
+}
+$('#copyMd').onclick = async () => toast((await copyText(dayMarkdown(workSessions()))) ? 'Copied today as Markdown' : 'Could not copy');
+$('#standupCopy').onclick = async () => toast((await copyText($('#standupText').value)) ? 'Standup copied' : 'Could not copy');
+$('#standupRegen').onclick = () => { $('#standupText').value = standup(workSessions()); };
+$('#exportCsv').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([toCSV(workSessions())], { type: 'text/csv' }));
+  a.download = `focus-flower-work-${isoDate(Date.now())}.csv`;
+  a.click();
+};
 
 // ---------- RECALL ----------
 let recallTimer = null, recallCb = null;
@@ -805,7 +1179,14 @@ function showBloom(s, kind) {
   const g = Math.max(0.55, s.growth);
   Object.assign(scene, { flower: flowerFor(s), growth: Math.min(scene.growth, g), targetGrowth: g, health: 1, bloom: 0, wilt: kind === 'revive' ? scene.wilt : 0, targetWilt: 0, cx: () => W / 2, baseY: () => H * 0.72, scale: 0.95, dim: 1 });
   const next = INTERVALS[Math.min(s.stage, INTERVALS.length - 1)];
-  if (kind === 'new') {
+  const work = s.kind === 'work';
+  $('#bloomGarden').classList.toggle('hidden', work);
+  $('#bloomToday').classList.toggle('hidden', !work);
+  if (work && kind === 'new') {
+    $('#bloomEyebrow').textContent = 'Work log saved';
+    $('#bloomTitle').textContent = `${s.points.length} petal${s.points.length === 1 ? '' : 's'} from what you got done`;
+    $('#bloomSub').textContent = `${mins(s.focused)} focused on ${s.topic}. Work flowers live in Today and never wilt.` + (s.nextStep ? ` Next time: ${s.nextStep}` : '');
+  } else if (kind === 'new') {
     $('#bloomEyebrow').textContent = 'Planted in your garden';
     $('#bloomTitle').textContent = `${s.points.length} petal${s.points.length === 1 ? '' : 's'} from what you remembered`;
     $('#bloomSub').textContent = `${mins(s.focused)} focused on ${s.topic}. Revise it in ${next} day${next === 1 ? '' : 's'} to keep it blooming. Spacing out revisions is how memories last.`;
@@ -834,7 +1215,7 @@ let gardenFlowers = [];
 function showGarden() {
   setAccent(0);
   Object.assign(scene, { dim: 0 });
-  const all = loadSessions();
+  const all = studySessions();
   const now = Date.now();
   const total = all.reduce((a, s) => a + s.focused, 0);
   $('#gstats').innerHTML = `
@@ -871,7 +1252,7 @@ function showGarden() {
 }
 $('#beds').addEventListener('click', (e) => {
   const bed = e.target.closest('.bed'); if (!bed) return;
-  const s = loadSessions().find((x) => x.id === bed.dataset.id); if (!s) return;
+  const s = studySessions().find((x) => x.id === bed.dataset.id); if (!s) return;
   if (e.target.closest('.del')) {
     if (confirm(`Delete the flower for "${s.topic}"?`)) { deleteSession(s.id); showGarden(); updateDueBadge(); }
   } else if (e.target.closest('.rev')) startRevise(s);
@@ -953,7 +1334,7 @@ $('#exportBtn').onclick = () => {
 };
 $('#importFile').onchange = async (e) => {
   const f = e.target.files[0]; if (!f) return;
-  try { const n = importAll(await f.text()); toast(`Imported ${n} flowers`); showGarden(); updateDueBadge(); }
+  try { const n = importAll(await f.text()); toast(`Imported ${n} session${n === 1 ? '' : 's'} (study + work)`); showGarden(); updateDueBadge(); }
   catch (err) { toast('Import failed: ' + err.message); }
   e.target.value = '';
 };
@@ -973,7 +1354,7 @@ function frame(now) {
 
   if (inSession) {
     if (now - mirrorAt > 125) { drawMirror(); mirrorAt = now; }   // ASCII mirror ~8 fps
-    scene.growth += (clamp(S.focused / S.target) - scene.growth) * Math.min(1, dt * 2);
+    scene.growth += (growthNow() - scene.growth) * Math.min(1, dt * 2);
     const healthy = S.paused || S.phase === 'break' || GOOD.has(S.state) || NEUTRAL.has(S.state);
     scene.health += ((healthy ? 1 : 0.15) - scene.health) * Math.min(1, dt * 1.5);
   } else if (screen === 'bloom') {

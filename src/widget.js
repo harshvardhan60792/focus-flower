@@ -16,8 +16,17 @@ html, body { margin: 0; height: 100%; background: #07060b; color: #f6efe9; overf
 .w .st.lookingAway i, .w .st.calibrating i { background: var(--warn); box-shadow: 0 0 10px var(--warn); }
 .w .st.phone i, .w .st.away i { background: var(--bad); box-shadow: 0 0 10px var(--bad); }
 .w .st.sleepy i { background: var(--sleep); box-shadow: 0 0 10px var(--sleep); }
+.w .st.meeting i { background: #b48cff; box-shadow: 0 0 10px #b48cff; }
+.w .st.interrupted i { background: var(--warn); box-shadow: none; opacity: .7; }
 .w .st.off i, .w .st.paused i, .w .st.unknown i, .w .st.camBusy i { background: var(--muted); box-shadow: none; }
 .w .score { text-align: center; font-size: 12px; color: var(--muted); }
+.w .task { display: flex; align-items: center; gap: 8px; margin: 6px 12px 0; padding: 5px 6px 5px 10px; border-radius: 12px; background: rgba(255,255,255,.05); border: 1px solid var(--line); font-size: 12.5px; }
+.w .task span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.w .task button { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--good); background: transparent; color: var(--good); cursor: pointer; font-size: 14px; line-height: 1; }
+.w .task button:hover { background: var(--good); color: #07110b; }
+.w .task button:disabled { opacity: .3; cursor: default; background: transparent; color: var(--good); }
+.w .task small { flex: none; color: var(--muted); font-size: 11px; }
+.w .btns button.on { border-color: #b48cff; background: rgba(180,140,255,.2); }
 .w .btns { display: flex; gap: 6px; padding: 10px 12px 12px; margin-top: auto; }
 .w .btns button { flex: 1; padding: 8px 4px; font-size: 12.5px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.05); cursor: pointer; }
 .w .btns button:hover { background: rgba(255,255,255,.1); }
@@ -52,12 +61,14 @@ export async function openWidget({ model, actions, onClose }) {
     <div class="phase"></div><div class="clock">--:--</div>
     <div class="st"><i></i><span></span></div>
     <div class="score"></div>
-    <div class="btns"><button class="pz">Pause</button><button class="br">Break</button><button class="fin">Finish</button></div>
+    <div class="task" hidden><button class="tk" title="Mark current task done">✓</button><span class="tt"></span><small class="tc"></small></div>
+    <div class="btns"><button class="pz">Pause</button><button class="br">Break</button><button class="mt" hidden title="Meeting (M)">📞</button><button class="it" hidden title="Log an interruption (I)">⚡</button><button class="fin">Finish</button></div>
   </div>`;
   const q = (s) => doc.querySelector(s);
   const canvas = q('canvas'), c2 = canvas.getContext('2d');
   const dpr = Math.min(2, pip.devicePixelRatio || 1);
   let cw = 260, ch = 150;
+  let workMode = false;
   const fit = () => { cw = pip.innerWidth || 260; canvas.width = cw * dpr; canvas.height = ch * dpr; c2.setTransform(dpr, 0, 0, dpr, 0, 0); };
   fit(); pip.addEventListener('resize', fit);
 
@@ -76,7 +87,17 @@ export async function openWidget({ model, actions, onClose }) {
     q('.clock').textContent = m.clock;
     q('.st').className = 'st ' + m.state;
     q('.st span').textContent = m.statusText;
-    q('.score').textContent = `✿ ${m.score}% focus · ${m.grown}% grown`;
+    if (!!m.work !== workMode) {                       // Work layout: shorter flower, task row, Meeting / interruption buttons
+      workMode = !!m.work; ch = workMode ? 112 : 150; canvas.style.height = ch + 'px'; fit();
+      q('.task').hidden = !workMode; q('.mt').hidden = !workMode; q('.it').hidden = !workMode; q('.br').hidden = workMode;
+    }
+    if (m.work) {
+      q('.score').textContent = `✓ ${m.work.done}/${m.work.total} tasks · ⚡ ${m.work.ints} · ✿ ${m.score}%`;
+      q('.tt').textContent = m.work.task; q('.tt').title = m.work.task;
+      q('.tk').disabled = !m.work.canDone;
+      q('.mt').classList.toggle('on', m.work.meeting);
+      q('.mt').disabled = m.isBreak; q('.it').disabled = m.isBreak;
+    } else q('.score').textContent = `✿ ${m.score}% focus · ${m.grown}% grown`;
     q('.pz').textContent = m.paused ? 'Resume' : 'Pause';
     q('.br').disabled = m.isBreak;
     update.m = m;
@@ -102,6 +123,9 @@ export async function openWidget({ model, actions, onClose }) {
 
   q('.pz').onclick = () => { actions.togglePause(); update(); };
   q('.br').onclick = () => { actions.takeBreak(); update(); };
+  q('.tk').onclick = () => { actions.completeTask(); update(); };
+  q('.mt').onclick = () => { actions.toggleMeeting(); update(); };
+  q('.it').onclick = () => { actions.interrupt(); update(); };
   q('.fin').onclick = () => { actions.finish(); pip.close(); };
 
   pip.addEventListener('pagehide', () => { stopped = true; onClose?.(); });
