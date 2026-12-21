@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Focus Flower</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <canvas id="bg"></canvas>
+  <video id="cam" playsinline muted></video>
+
+  <header class="top">
+    <button class="brand" data-go="home">✿ Focus Flower</button>
+    <nav>
+      <button class="link" data-go="home">New session</button>
+      <button class="link" data-go="garden">Garden <span id="dueBadge" class="badge hidden"></span></button>
+    </nav>
+  </header>
+
+  <!-- HOME / SETUP -->
+  <section id="home" class="screen">
+    <div class="hero">
+      <h1>Grow a flower<br />from what you <em>remember</em>.</h1>
+      <p class="sub">A study timer that notices when you drift, suggests breaks when you're tired,
+        and turns the points you recall into petals.</p>
+    </div>
+    <form id="setup" class="panel">
+      <label>Topic
+        <input id="topic" list="topics" required maxlength="60" placeholder="e.g. Computer Networks – Unit 2" />
+        <datalist id="topics"></datalist>
+      </label>
+      <label>Goal for this session
+        <input id="goal" maxlength="120" placeholder="e.g. Understand TCP handshake + solve 5 questions" />
+      </label>
+
+      <div class="field">
+        <span class="lbl">What are you doing?</span>
+        <div class="chips" data-name="type">
+          <button type="button" data-v="screen" class="on" title="Reading or practising on screen">💻 Screen</button>
+          <button type="button" data-v="paper" title="Writing or reading a book: looking down is fine">📝 Paper</button>
+          <button type="button" data-v="lecture" title="Watching a lecture video">🎧 Lecture</button>
+          <button type="button" data-v="coding" title="Coding / LeetCode: longer focus, keyboard glances fine">⌨️ Coding</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="lbl">Timer style</span>
+        <div class="chips" data-name="mode">
+          <button type="button" data-v="pomodoro" class="on">🍅 Pomodoro</button>
+          <button type="button" data-v="flowtime">🌊 Flowtime</button>
+        </div>
+        <p class="hint" id="modeHint"></p>
+      </div>
+
+      <div class="row" id="pomoOpts">
+        <label>Focus <input id="focusMin" type="number" min="5" max="90" value="25" /> min</label>
+        <label>Break <input id="breakMin" type="number" min="1" max="30" value="5" /> min</label>
+        <label>Rounds <input id="rounds" type="number" min="1" max="8" value="2" /></label>
+      </div>
+
+      <div class="toggles">
+        <label class="tog"><input type="checkbox" id="useCam" checked /> <span>Webcam focus check</span></label>
+        <label class="tog"><input type="checkbox" id="eyeBreak" checked /> <span>20-20-20 eye breaks</span></label>
+        <label class="tog"><input type="checkbox" id="nudgeSound" checked /> <span>Nudge sounds</span></label>
+      </div>
+      <p class="hint">🔒 The camera is processed on this laptop only. No video is recorded or uploaded.</p>
+
+      <button class="primary big" type="submit">Start focusing</button>
+    </form>
+  </section>
+
+  <!-- FOCUS SESSION -->
+  <section id="session" class="screen hidden">
+    <div class="sessionTop">
+      <div class="topicLine"><span id="sTopic"></span><span id="sGoal" class="muted"></span></div>
+    </div>
+    <div class="hud">
+      <div id="phase" class="phase">Focus</div>
+      <div id="clock" class="clock">25:00</div>
+      <div id="round" class="muted small"></div>
+      <div class="stats">
+        <div><b id="focusedTxt">0m</b><span>focused</span></div>
+        <div><b id="scoreTxt">100%</b><span>focus score</span></div>
+        <div><b id="growTxt">0%</b><span>grown</span></div>
+      </div>
+      <div class="controls">
+        <button id="pauseBtn" class="ghost">Pause</button>
+        <button id="breakBtn" class="ghost">Take break</button>
+        <button id="noiseBtn" class="ghost" title="Pink noise">🔈 Noise</button>
+        <button id="endBtn" class="primary">Finish &amp; recall</button>
+      </div>
+    </div>
+
+    <div id="status" class="status focused"><i></i><span>Focused</span></div>
+    <div id="nudge" class="nudge hidden"></div>
+
+    <div class="mirrorBox" id="mirrorBox">
+      <canvas id="mirror" width="240" height="180"></canvas>
+      <div class="mirrorBar">
+        <span id="fatigueLbl">Energy</span>
+        <div class="meter"><i id="fatigueBar"></i></div>
+      </div>
+    </div>
+
+    <div id="overlay" class="overlay hidden"><div class="card" id="overlayCard"></div></div>
+  </section>
+
+  <!-- RECALL (brain dump) -->
+  <section id="recall" class="screen hidden">
+    <div class="panel wide">
+      <p class="eyebrow" id="recallEyebrow">Brain dump</p>
+      <h2 id="recallTitle">What do you remember?</h2>
+      <p class="sub" id="recallSub">Close your notes. Write every point you can recall, one per line.
+        Each point becomes a petal. Testing yourself like this is the most effective way to make it stick.</p>
+      <div class="recallTimer"><span id="recallClock">2:00</span><span class="muted"> suggested</span></div>
+      <textarea id="recallText" rows="9" placeholder="TCP uses a 3-way handshake: SYN, SYN-ACK, ACK&#10;UDP has no connection setup&#10;…"></textarea>
+      <div class="row end">
+        <span class="muted" id="recallCount">0 points</span>
+        <button class="primary" id="recallDone">Done</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- REFLECT -->
+  <section id="reflect" class="screen hidden">
+    <div class="panel wide">
+      <p class="eyebrow">Reflection</p>
+      <h2>How did it go?</h2>
+      <div id="summary" class="summary"></div>
+      <div class="field">
+        <span class="lbl">Did you reach your goal?</span>
+        <div class="chips" data-name="goalMet">
+          <button type="button" data-v="yes">Yes</button>
+          <button type="button" data-v="partly" class="on">Partly</button>
+          <button type="button" data-v="no">No</button>
+        </div>
+      </div>
+      <label>One thing to do differently next time
+        <input id="nextTime" maxlength="140" placeholder="e.g. Phone in the other room" />
+      </label>
+      <div class="row end"><button class="primary" id="saveBtn">Plant my flower</button></div>
+    </div>
+  </section>
+
+  <!-- BLOOM -->
+  <section id="bloom" class="screen hidden">
+    <div class="bloomText">
+      <p class="eyebrow" id="bloomEyebrow"></p>
+      <h2 id="bloomTitle"></h2>
+      <p class="sub" id="bloomSub"></p>
+      <div class="row center">
+        <button class="ghost" data-go="garden">See garden</button>
+        <button class="primary" data-go="home">New session</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- GARDEN -->
+  <section id="garden" class="screen hidden">
+    <div class="gardenHead">
+      <div>
+        <h2>Your garden</h2>
+        <p class="sub">Flowers wilt when a topic is due for revision. Revise it to make it bloom again.</p>
+      </div>
+      <div class="gstats" id="gstats"></div>
+    </div>
+    <div id="dueList"></div>
+    <div id="beds" class="beds"></div>
+    <div class="row center gardenFoot">
+      <button class="ghost" id="exportBtn">Export backup</button>
+      <label class="ghost fileBtn">Import backup<input type="file" id="importFile" accept=".json" hidden /></label>
+    </div>
+  </section>
+
+  <!-- REVISE: compare -->
+  <section id="compare" class="screen hidden">
+    <div class="panel wide">
+      <p class="eyebrow">Check yourself</p>
+      <h2>Which of your old points did you remember?</h2>
+      <p class="sub">Ticked automatically when your new recall mentions them. Fix any ticks honestly.</p>
+      <ul id="compareList" class="checklist"></ul>
+      <div class="row end">
+        <span class="muted" id="compareScore"></span>
+        <button class="primary" id="compareDone">Revive flower</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="toast" class="toast hidden"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
