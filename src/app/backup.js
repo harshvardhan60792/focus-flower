@@ -2,16 +2,11 @@
 import { exportAll, importAll, markExported, snoozeExportReminder, exportReminderDays, listAutoBackups, restoreAutoBackup } from '../store.js';
 import { showGarden } from './garden.js';
 import { updateDueBadge } from './setup.js';
-import { $, toast, esc } from './ui.js';
-import { dateLabel } from '../worklog.js';
+import { $, download, esc, toast } from './ui.js';
+import { dateLabel, isoDate } from '../worklog.js';
 
-export function exportBackup() {
-  const a = document.createElement('a');
-  const url = URL.createObjectURL(new Blob([exportAll()], { type: 'application/json' }));
-  a.href = url;
-  a.download = `focus-flower-${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
+function exportBackup() {
+  download(new Blob([exportAll()], { type: 'application/json' }), `focus-flower-${isoDate(Date.now())}.json`);   // local date, not UTC
   markExported();
   $('#backupCard').classList.add('hidden');
 }

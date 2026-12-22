@@ -20,7 +20,7 @@ export const widgetActions = {
     notify(work ? 'Open Focus Flower to wrap up' : 'Open Focus Flower to recall', work ? 'Your work session is finished. Log what you got done.' : 'Your session is finished. Write down what you remember.', 'finish', true);
   },
 };
-export function widgetModel() {
+function widgetModel() {
   if (!S.active) return null;
   const brk = S.phase === 'break';
   const k = statusKey();
@@ -57,7 +57,7 @@ export async function toggleWidget() {
   } catch (e) { toast('Could not open the widget: ' + e.message); }
 }
 export function closeWidget() { const w = A.widget; A.widget = null; w?.close(); syncWidgetUi(); }
-export function syncWidgetUi() {
+function syncWidgetUi() {
   setIcon($('#popBtn'), 'popout', A.widget ? 'Close the pop-out widget (W)' : 'Always-on-top mini widget (W)');
   $('#popBtn').classList.toggle('on', !!A.widget);
   if (A.widget) { $('#widgetTip').classList.add('hidden'); $('#firstTip').classList.add('hidden'); }      // no tips about the widget while it is open

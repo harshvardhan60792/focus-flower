@@ -1,4 +1,5 @@
 // Sessions are saved in this browser (localStorage). Nothing is uploaded.
+import { isoDate } from './worklog.js';
 const KEY = 'focusflower.sessions.v1';
 const SKEY = 'focusflower.settings.v1';
 const BKEY = 'focusflower.autobackup.v1';       // { 'YYYY-MM-DD': '<sessions JSON>' }, the last 3 days
@@ -32,7 +33,7 @@ function prune(key, tag, keep) {
 function keepRaw(key, raw, tag) {
   try { localStorage.setItem(`${key}.${tag}.${Date.now()}`, raw); prune(key, tag, 3); return true; } catch { return false; }
 }
-export function readJSON(key, fallback, valid = () => true) {
+function readJSON(key, fallback, valid = () => true) {
   let raw = null;
   try { raw = getItem(key); } catch { return fallback; }
   if (raw == null) return fallback;
@@ -49,7 +50,7 @@ export function readJSON(key, fallback, valid = () => true) {
   }
 }
 // Returns true if saved. Quota errors tell the user instead of silently losing data.
-export function writeRaw(key, text) {
+function writeRaw(key, text) {
   if (box) { box.set(key, text); return true; }
   try { localStorage.setItem(key, text); return true; }
   catch (e) {
@@ -66,13 +67,12 @@ export const saveSettings = (s) => writeRaw(SKEY, JSON.stringify(s));
 export function saveSessions(s) { autoBackup(); return writeRaw(KEY, JSON.stringify(s)); }
 
 // ---------- rolling daily automatic backup (last 3 days) ----------
-const dayKey = (ts = Date.now()) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const readBackups = () => readJSON(BKEY, {}, (v) => typeof v === 'object' && !isArr(v));
 // Called before data changes (and at start-up): the first call each day snapshots the sessions as they were. Empty data is never snapshotted.
 export function autoBackup() {
   if (box) return;
   try {
-    const today = dayKey();
+    const today = isoDate(Date.now());
     const all = readBackups();
     if (all[today]) return;
     const raw = localStorage.getItem(KEY);
@@ -153,7 +153,7 @@ export function wiltOf(s, now = Date.now()) {
 }
 
 // Study sessions have no `kind` (saved before Work mode existed), so missing kind = 'study'.
-export const kindOf = (s) => s.kind || 'study';
+const kindOf = (s) => s.kind || 'study';
 export const studySessions = () => loadSessions().filter((s) => kindOf(s) === 'study');
 export const workSessions = () => loadSessions().filter((s) => kindOf(s) === 'work');
 

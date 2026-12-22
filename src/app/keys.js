@@ -2,7 +2,6 @@
 import { go } from './nav.js';
 import { focusMain } from './setup.js';
 import { A, S } from './state.js';
-import { startTutorial } from './tutorial.js';
 import { $, $$, anyModalOpen, closeModal, openModal, toast } from './ui.js';
 
 const GROUPS = [
@@ -13,15 +12,16 @@ const GROUPS = [
 ];
 $('#keyGrid').innerHTML = GROUPS.map(([h, rows]) => `<section><h4>${h}</h4><dl>${rows.map(([k, d]) => `<dt><kbd>${k}</kbd></dt><dd>${d}</dd>`).join('')}</dl></section>`).join('');
 const sheet = $('#keysSheet');
-export const openKeys = () => openModal(sheet, '#keysClose');
+const openKeys = () => openModal(sheet, '#keysClose');
 $('#keysClose').onclick = () => closeModal(sheet);
 $('#helpNav').onclick = openKeys;
-function replay() {
+export async function replayTour() {
   closeModal(sheet);
+  const { startTutorial } = await import('./tutorial.js');
   if (startTutorial() === false) toast('Finish your session first, then replay the tutorial.');
 }
-$('#keysTour').onclick = replay;
-$$('.replayTour').forEach((b) => { b.onclick = replay; });
+$('#keysTour').onclick = replayTour;
+$$('.replayTour').forEach((b) => { b.onclick = replayTour; });
 
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;

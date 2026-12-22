@@ -1,10 +1,11 @@
 // Breaks and 20-20-20 eye breaks.
+import { dur } from '../worklog.js';
 import { chime } from '../audio.js';
 import { setBreak } from '../music/player.js';
 import { notify } from './chrome.js';
 import { endSession, refresh, setOffline } from './session.js';
 import { A, S, closeEvent, resetStretch } from './state.js';
-import { $, clamp, closeOverlay, fmt, hideNudge, mins, overlay, restoreOverlayFocus } from './ui.js';
+import { $, clamp, closeOverlay, fmt, hideNudge, overlay, restoreOverlayFocus } from './ui.js';
 // ----- breaks -----
 export function startBreak(at = Date.now(), auto = false) {
   if (S.phase === 'break') return;
@@ -21,7 +22,7 @@ export function startBreak(at = Date.now(), auto = false) {
   S.tiredT = 0; S.tiredOffered = false;
   hideNudge();
   if (S.sound) chime('soft');
-  if (auto) notify('Focus block done 🌸', `Break started: ${mins(S.breakLen)}. Step away from the screen.`, 'phase');
+  if (auto) notify('Focus block done 🌸', `Break started: ${dur(S.breakLen)}. Step away from the screen.`, 'phase');
   showBreakOverlay();
 }
 export function showBreakOverlay() {

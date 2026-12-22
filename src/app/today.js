@@ -3,12 +3,12 @@ import { loadReviews, loadSessions, saveSettings, studySessions, workSessions } 
 import { coverageNote, dateLabel, dayMarkdown, dayStart, discardedGaps, dur, hhmm, hoursLabel, isoDate, lastDays, reconcileOf, sessionsOn, standup, spanLabel, streakInfo, toCSV, totals, weekdayShort, weeklyReport } from '../worklog.js';
 import { S, scene, settings } from './state.js';
 import { openEod, reviewFor } from './eod.js';
-import { $, DAY, clamp, esc, setAccent, streakText, streakTitle, toast } from './ui.js';
+import { $, DAY, clamp, download, esc, setAccent, streakText, streakTitle, toast } from './ui.js';
 // Today's focused seconds of this kind (finished sessions + the live one), for the goal ring / A.widget
-export const goalKind = () => (S.active && S.kind === 'study' ? 'study' : 'work');
+const goalKind = () => (S.active && S.kind === 'study' ? 'study' : 'work');
 export const goalSec = () => (settings.goals[goalKind()] || 1) * 3600;
 let goalBase = { kind: '', at: 0, sec: 0 };
-export function finishedToday(kind) {
+function finishedToday(kind) {
   const all = loadSessions().filter((s) => (s.kind || 'study') === kind);
   if (kind === 'work') return totals(sessionsOn(all, Date.now())).focused;
   const a = dayStart(Date.now());
@@ -21,7 +21,7 @@ export function todayFocused() {
 }
 
 // ---------- WORK: TODAY ----------
-export const fmtGoalH = (h) => `${+h.toFixed(2)}h`;
+const fmtGoalH = (h) => `${+h.toFixed(2)}h`;
 export function showToday() {
   setAccent(0);
   scene.dim = 0;                                           // Today is a data screen: no big flower behind it
@@ -97,10 +97,6 @@ $('#copyMd').onclick = async () => toast((await copyText(dayMarkdown(workSession
 $('#standupCopy').onclick = async () => toast((await copyText($('#standupText').value)) ? 'Standup copied' : 'Could not copy');
 $('#copyWeek').onclick = async () => toast((await copyText(weeklyReport(workSessions(), studySessions(), Date.now(), settings.goals.work * 3600, loadReviews()))) ? 'Weekly report copied' : 'Could not copy');
 $('#standupRegen').onclick = () => { $('#standupText').value = standup(workSessions()); };
-$('#exportCsv').onclick = () => {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob(['\uFEFF' + toCSV(workSessions())], { type: 'text/csv;charset=utf-8' })); // BOM so Excel reads UTF-8
-  a.download = `focus-flower-work-${isoDate(Date.now())}.csv`;
-  a.click();
-};
+$('#exportCsv').onclick = () => download(new Blob(['\uFEFF' + toCSV(workSessions())], { type: 'text/csv;charset=utf-8' }),   // BOM so Excel reads UTF-8
+  `focus-flower-work-${isoDate(Date.now())}.csv`);
 $('#eodBtn').onclick = () => openEod();

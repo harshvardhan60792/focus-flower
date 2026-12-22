@@ -16,13 +16,13 @@ function camSync() {
   $('#startWork').textContent = wc === 'cam' ? 'Start work session' : 'Start timer';
 }
 const camChanged = () => { camSync(); readStudy(); readWork(); saveSettings(settings); updateSummaries(); };
-export const camChips = chipGroup('cam', settings.useCam === false ? 'timer' : 'cam', camChanged);
-export const wCamChips = chipGroup('wcam', settings.work.useCam === false ? 'timer' : 'cam', camChanged);
+const camChips = chipGroup('cam', settings.useCam === false ? 'timer' : 'cam', camChanged);
+const wCamChips = chipGroup('wcam', settings.work.useCam === false ? 'timer' : 'cam', camChanged);
 camSync();
 // ---------- HOME ----------
-export const typeChips = chipGroup('type', settings.type);
-export const modeChips = chipGroup('mode', settings.mode, updateModeHint);
-export function updateModeHint(v = modeChips.get()) {
+const typeChips = chipGroup('type', settings.type);
+const modeChips = chipGroup('mode', settings.mode, updateModeHint);
+function updateModeHint(v = modeChips.get()) {
   $('#pomoOpts').classList.toggle('hidden', v !== 'pomodoro');
   $('#modeHint').textContent = v === 'pomodoro'
     ? 'Fixed blocks with short breaks. Good for revision and when it\'s hard to start.'
@@ -76,7 +76,7 @@ $('#setup').addEventListener('submit', (e) => {
   startSession(topic, goal);
 });
 // ----- Study | Work switch + Work setup -----
-export const isWork = () => settings.appMode === 'work';
+const isWork = () => settings.appMode === 'work';
 $('#modeSwitch').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   settings.appMode = b.dataset.v; saveSettings(settings); applyAppMode();
@@ -89,8 +89,8 @@ $('#modeSwitch').addEventListener('keydown', (e) => {
   settings.appMode = to; saveSettings(settings); applyAppMode();
   $(to === 'work' ? '#tabWork' : '#tabStudy').focus();
 });
-export const wModeChips = chipGroup('wmode', settings.work.timer, () => updateWorkModeHint());
-export function updateWorkModeHint(v = wModeChips.get()) {
+const wModeChips = chipGroup('wmode', settings.work.timer, () => updateWorkModeHint());
+function updateWorkModeHint(v = wModeChips.get()) {
   $('#wPomoOpts').classList.toggle('hidden', v !== 'pomodoro');
   $('#wModeHint').textContent = {
     open: 'Counts up. No breaks forced; you get a gentle suggestion after about an hour, then less often, or when you look tired.',
@@ -99,7 +99,7 @@ export function updateWorkModeHint(v = wModeChips.get()) {
   }[v];
 }
 // Performance: applies at once (it only changes how much is drawn / checked, never what is recorded)
-export function syncPerf() {
+function syncPerf() {
   const note = settings.perf === 'auto' ? `Auto is using: ${Q.name}` : `Using: ${Q.name}`;
   for (const id of ['perf', 'wPerf']) {
     $('#' + id).value = settings.perf;
@@ -170,7 +170,7 @@ export function applyAppMode() {
 }
 
 let wTasks = [];                                     // task texts for the session being set up
-export function renderWTasks() {
+function renderWTasks() {
   $('#wTaskList').innerHTML = wTasks.map((t, i) =>
     `<li><span>${esc(t)}</span><button type="button" data-a="up" data-i="${i}" title="Move up" aria-label="Move task up">↑</button>` +
     `<button type="button" data-a="down" data-i="${i}" title="Move down" aria-label="Move task down">↓</button>` +
@@ -178,7 +178,7 @@ export function renderWTasks() {
   const sug = workSuggestions().filter((t) => !wTasks.some((x) => x.toLowerCase() === t.toLowerCase()));
   $('#wSuggest').innerHTML = sug.map((t) => `<button type="button" data-t="${esc(t)}" title="Unfinished from an earlier session">${esc(t)}</button>`).join('');
 }
-export function addWTask(text) {
+function addWTask(text) {
   text = (text || '').trim();
   if (!text || wTasks.some((x) => x.toLowerCase() === text.toLowerCase())) return;
   wTasks.push(text); renderWTasks();
@@ -195,7 +195,7 @@ $('#wTaskList').addEventListener('click', (e) => {
 });
 $('#wSuggest').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) addWTask(b.dataset.t); });
 
-export function showWorkSetup() {
+function showWorkSetup() {
   const w = settings.work;
   wModeChips.set(w.timer); updateWorkModeHint(w.timer);
   $('#wFocusMin').value = w.focusMin; $('#wBreakMin').value = w.breakMin; $('#wRounds').value = w.rounds;

@@ -3,9 +3,9 @@ import { Flower } from '../flower.js';
 import { loadSettings } from '../store.js';
 import { Q } from './quality.js';
 import { clamp, fmt } from './ui.js';
-export const WORK_DEFAULTS = { timer: 'open', focusMin: 50, breakMin: 10, rounds: 4, useCam: true, usePhone: false, single: false, awaySec: 30, eyeBreak: false, nudgeSound: false };
+const WORK_DEFAULTS = { timer: 'open', focusMin: 50, breakMin: 10, rounds: 4, useCam: true, usePhone: false, single: false, awaySec: 30, eyeBreak: false, nudgeSound: false };
 export const settings = { appMode: 'study', type: 'screen', mode: 'pomodoro', focusMin: 25, breakMin: 5, rounds: 2, useCam: true, usePhone: true, eyeBreak: true, nudgeSound: true, showMirror: false, lastTopic: '', lastGoal: '', ...loadSettings() };
-settings.work = { ...WORK_DEFAULTS, lastIntent: '', lastTasks: [], ...(settings.work || {}) };
+settings.work = { ...WORK_DEFAULTS, lastIntent: '', ...(settings.work || {}) };
 settings.evening = { on: false, time: '20:00', ...(settings.evening || {}) };   // optional evening streak reminder
 settings.goals = { work: 4, study: 2, ...(settings.goals || {}) };       // daily focus goals, hours
 // "Performance" setting (replaces the old "Low power" toggle: whoever had it on gets Battery saver)
@@ -54,7 +54,7 @@ export const scoreNow = () => { const f = Math.max(0, S.focused - (S.calFocused 
 // Statuses that mean "the camera gave no reading" (not a distraction, not focus): they lower the tracking coverage.
 export const UNTRACKED = new Set(['calibrating', 'unknown', 'camBusy']);
 // "Camera not responding" is only said once the models have loaded and the session is past its first 20 s; before that it is just preparation.
-export const CAM_GRACE_MS = 20000;
+const CAM_GRACE_MS = 20000;
 export const camSettled = (now = Date.now()) => !!S.camReadyAt && now - S.startedAt > CAM_GRACE_MS;
 export function statusLabel(k) {
   if (k === 'calibrating' && S.cam && !S.camReadyAt) return 'Preparing camera…';
@@ -88,13 +88,12 @@ export const tasksDone = () => (S.tasks || []).filter((t) => t.done).length;
 export const detectGap = () => Math.round(document.hidden || A.widget ? Math.max(450, Q.detGap() * 1.7) : Q.detGap());
 export const statusKey = () => (S.paused ? 'paused' : S.phase === 'break' ? 'break' : S.state);
 // Meeting / Away: the focus clock holds still and this separate timer counts how long you have been out (it only runs while meeting / away).
-export const offClockText = () => fmt(S.offSec || 0);
 export function focusClockText() {
   const now = S.lastTick;
   if (S.phase === 'break' || S.phaseEnd) return fmt(Math.ceil((S.phaseEnd - now) / 1000));
   return fmt(Math.floor((now - S.phaseStart) / 1000));
 }
-export const clockText = () => (S.meeting ? offClockText() : focusClockText());
+export const clockText = () => (S.meeting ? fmt(S.offSec || 0) : focusClockText());
 export const offLabel = () => (S.offKind === 'lunch' ? '🍴 Away' : '📞 Meeting');
 export const phaseLabel = () => (S.phase === 'break' ? 'Break' : S.meeting ? offLabel() : S.mode === 'pomodoro' ? 'Focus' : S.kind === 'work' && S.mode === 'open' ? 'Open timer' : 'Flow');
 // A new focus stretch begins (after a break or time away): the break-suggestion ladder starts again at 60 min.

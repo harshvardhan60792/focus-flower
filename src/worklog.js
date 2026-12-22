@@ -28,7 +28,7 @@ export function hoursLabel(sec) {
 }
 
 // A session's real wall-clock span. Work sessions store `end`; older ones fall back to date + total.
-export const spanOf = (s) => {
+const spanOf = (s) => {
   if (!s.start && (s.kind || 'study') === 'study') return [s.date, s.date];   // study: `date` is when it was planted, no real span known
   const st = s.start || s.date;
   const en = s.end && s.end >= st ? s.end : st + (s.total || 0) * 1000;
@@ -58,7 +58,7 @@ export const sessionsOn = (sessions, ts) => {
 };
 
 // A day only counts towards the streak with at least this much focused time (study + work together).
-export const STREAK_MIN_SEC = 5 * 60;
+const STREAK_MIN_SEC = 5 * 60;
 // Focused seconds per day (key = start-of-day timestamp). A session that spans several days is split by wall-clock overlap.
 export function focusByDay(sessions) {
   const by = new Map();
@@ -135,7 +135,7 @@ export function shouldRemind({ on, time = '20:00', now = Date.now(), focusedSec 
 
 // ---------- camera coverage + time reconciliation (pure, so they can be unit-tested) ----------
 // A session stores camSec (focus-phase seconds where the camera was meant to be watching) and trackedSec (of those, seconds with a real
-// reading: not calibrating / not responding / busy). Sessions saved before round 7 have neither: coverage is then unknown (null).
+// reading: not calibrating / not responding / busy). Sessions saved by early versions have neither: coverage is then unknown (null).
 export const coverageOf = (s) => (s && s.camSec > 0 ? Math.max(0, Math.min(100, Math.round(100 * (s.trackedSec || 0) / s.camSec))) : null);
 export const LOW_COVERAGE = 90, POOR_COVERAGE = 50;
 export const coverageNote = (s) => { const c = coverageOf(s); return c != null && c < LOW_COVERAGE ? `Camera tracked ${c}% of this session` : ''; };
@@ -156,7 +156,7 @@ export function reconcileText(t) {
   const used = rows.filter(([, v]) => v > 0);
   return used.length > 1 ? `${used.map(([k, v], i) => `${i ? '+ ' : ''}${k} ${dur(v)}`).join(' ')} = ${dur(t.wall)} on the clock` : '';
 }
-// Reconciliation of a saved session (null for sessions saved before round 7).
+// Reconciliation of a saved session (null for sessions saved by early versions).
 export const reconcileOf = (s) => (s && s.times ? reconcileText(s.times) : '');
 
 // Discarded sleep / idle gaps of a session as timeline rows: [{ from, to, ms }].
@@ -188,7 +188,7 @@ export function lastDays(sessions, n = 7, now = Date.now()) {
   return out;
 }
 
-export const endOf = (s) => spanOf(s)[1];
+const endOf = (s) => spanOf(s)[1];
 // "20:17–21:40", or "20:17 · 45s" when start and end show the same minute (a range like 20:17–20:17 says nothing).
 export function spanLabel(s, sep = '–') {
   const st = s.date, en = endOf(s);

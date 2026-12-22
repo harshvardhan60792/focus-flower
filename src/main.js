@@ -21,7 +21,7 @@ import * as eod from './app/eod.js';
 import * as share from './app/share.js';
 import * as study from './app/study.js';
 import * as reminder from './app/reminder.js';
-import { onboardingDone, startTutorial } from './app/tutorial.js';
+import { replayTour } from './app/keys.js';
 import { tick } from './app/session.js';
 import { showHome } from './app/setup.js';
 import { startLoop } from './app/render.js';
@@ -38,7 +38,9 @@ autoBackup();                                  // first start of the day: snapsh
 const measured = bootQuality();                // pick the drawing / detection tier for this machine
 showHome();
 measured.then(startLoop);                      // the flower appears once, at the right level
-if (!onboardingDone()) startTutorial();           // first visit: interactive tutorial in a sandbox, skippable, remembered
+// first visit: interactive tutorial (loaded only when needed), skippable, remembered
+let toured = true; try { toured = localStorage.getItem('ff.onboardDone') === '1'; } catch { /* storage blocked */ }
+if (!toured) replayTour();
 
 // Offline support: the service worker (built by vite.config.js) caches the app, the wasm and the AI models.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

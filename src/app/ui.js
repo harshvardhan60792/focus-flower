@@ -1,7 +1,6 @@
 // Small DOM / formatting helpers shared by every screen (no app state here).
 import { PALETTES, reducedMotion } from '../flower.js';
 import { ICONS } from '../icons.js';
-import { dur } from '../worklog.js';
 export const $ = (s) => document.querySelector(s);
 export const $$ = (s) => [...document.querySelectorAll(s)];
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -12,12 +11,18 @@ export const fmt = (sec) => {
 };
 // Writing textContent replaces the text node (style / layout work) even when nothing changed: skip that.
 export const setText = (el, v) => { const t = String(v); if (el.textContent !== t) el.textContent = t; };
-// One duration format everywhere: 40s, 45m, 3h 15m (see worklog.dur). `mins` is kept as the short name.
-export const mins = dur;
 export const REDUCED = reducedMotion();
 addEventListener('scroll', () => document.body.classList.toggle('scrolled', scrollY > 8), { passive: true });
 export const isMobile = () => innerWidth <= 560;
 export const DAY = 86400000;
+// Offer a Blob as a file download.
+export function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const linesOf = (t) => t.split('\n').map((l) => l.replace(/^[-*•\d.)\s]+/, '').trim()).filter((l) => l.length > 1);
 

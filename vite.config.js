@@ -25,8 +25,7 @@ function precachePlugin() {
         hash.update(name);                                    // hashed file names already change with content
         if (name === 'index.html') hash.update(String(f.source));
       }
-      // only the wasm the app actually loads (the 18 MB mask_tracker files are unused)
-      const heavy = [...walk('public/wasm').filter((p) => /\/vision_wasm_(module_)?internal\./.test(p)), ...walk('public/models')];
+      const heavy = [...walk('public/wasm'), ...walk('public/models')];
       for (const p of heavy) hash.update(p + statSync(join('public', p)).size);
       const src = readFileSync('sw/sw.template.js', 'utf8')
         .replace('__VERSION__', hash.digest('hex').slice(0, 10))

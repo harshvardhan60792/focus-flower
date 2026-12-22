@@ -29,7 +29,7 @@ export function showGapCard() {
   el.classList.remove('hidden');
   announce(`You were away ${dur(g.ms / 1000)}. Choose count as break, discard, or keep as focused.`);
 }
-export function resolveGap(choice) {
+function resolveGap(choice) {
   const g = S.gap; if (!g) return;
   S.gap = null;
   const sec = g.ms / 1000;

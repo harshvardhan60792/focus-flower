@@ -3,8 +3,8 @@
 import { PALETTES } from '../flower.js';
 import { dateLabel, dur, isoDate } from '../worklog.js';
 import { flowerFor } from './study.js';
-import { $, toast } from './ui.js';
-export const SHARE_W = 1080, SHARE_H = 1350;
+import { $, download, toast } from './ui.js';
+const SHARE_W = 1080, SHARE_H = 1350;
 const SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif';
 const SANS = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
@@ -20,7 +20,7 @@ function wrapLines(g, text, maxW, maxLines) {
   return lines;
 }
 
-export function renderFlowerCanvas(s) {
+function renderFlowerCanvas(s) {
   const c = document.createElement('canvas'); c.width = SHARE_W; c.height = SHARE_H;
   const g = c.getContext('2d');
   const pal = PALETTES[s.palette % PALETTES.length];
@@ -57,11 +57,7 @@ export function saveFlowerImage(s) {
   const c = renderFlowerCanvas(s);
   c.toBlob((blob) => {
     if (!blob) { toast('Could not create the image'); return; }
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `focus-flower-${slug(s.topic)}-${isoDate(s.date)}.png`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    download(blob, `focus-flower-${slug(s.topic)}-${isoDate(s.date)}.png`);
     toast('Image saved');
   }, 'image/png');
 }

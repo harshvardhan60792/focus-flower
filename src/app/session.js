@@ -11,7 +11,7 @@ import { go, showScreen } from './nav.js';
 import { A, DISTRACTED, GOOD, NEUTRAL, NUDGES, S, STATUS_TEXT, UNTRACKED, camSettled, clockText, closeEvent, currentTask, detectGap, distTotal, fitSessionScene, focusClockText, freeze, growthNow, hudH, isWorkS, phaseLabel, resetStretch, scene, scoreNow, settings, statusKey, statusLabel, tasksDone, view } from './state.js';
 import { Q } from './quality.js';
 import { placeAside, showReflect, startRecall } from './study.js';
-import { $, $$, announce, anyModalOpen, clamp, closeOverlay, esc, fmt, hideNudge, initIcons, mins, setAccent, setIcon, setText, showNudge, toast } from './ui.js';
+import { $, $$, announce, anyModalOpen, clamp, closeOverlay, esc, fmt, hideNudge, initIcons, setAccent, setIcon, setText, showNudge, toast } from './ui.js';
 import { dur, isoDate, reconcile } from '../worklog.js';
 import { closeWidget, initWidgetUi, toggleWidget } from './widgetui.js';
 import { showWrapup } from './work.js';
@@ -23,49 +23,56 @@ const refit = () => { hudH.v = hudEl.offsetHeight || hudH.v; document.body.style
 if (typeof ResizeObserver === 'function') new ResizeObserver(refit).observe(hudEl);
 addEventListener('resize', refit);
 // "Show camera mirror" (a setting, off by default): the ASCII mirror is only drawn while it is visible.
-export const syncMirror = () => $('#mirrorBox').classList.toggle('hidden', !(S.active && S.cam && settings.showMirror && Q.p.mirror));
-export function setCamIcon() {
+const syncMirror = () => $('#mirrorBox').classList.toggle('hidden', !(S.active && S.cam && settings.showMirror && Q.p.mirror));
+function setCamIcon() {
   const on = !!S.cam;
   setIcon($('#camBtn'), on ? 'cam' : 'camoff', on ? 'Camera on: switch to timer only (K)' : 'Timer only: turn the camera on (K)');
   $('#camBtn').classList.toggle('on', !on);
 }
-export function setBreakIcon() { setIcon($('#breakBtn'), 'brk', S.mode === 'pomodoro' ? 'Break now (B)' : 'Take a break (B)'); }
-export function setPauseIcon() { setIcon($('#pauseBtn'), S.paused ? 'play' : 'pause', S.paused ? 'Resume (Space)' : 'Pause (Space)'); $('#pauseBtn').classList.toggle('on', !!S.paused); }
+function setBreakIcon() { setIcon($('#breakBtn'), 'brk', S.mode === 'pomodoro' ? 'Break now (B)' : 'Take a break (B)'); }
+function setPauseIcon() { setIcon($('#pauseBtn'), S.paused ? 'play' : 'pause', S.paused ? 'Resume (Space)' : 'Pause (Space)'); $('#pauseBtn').classList.toggle('on', !!S.paused); }
 export function setNoiseIcon() { setIcon($('#noiseBtn'), 'noise', `${noiseName()}: ${noiseOn ? 'on' : 'off'}`); $('#noiseBtn').classList.toggle('on', noiseOn); }
-export function setMeetIcon() {
+function setMeetIcon() {
   const on = S.meeting && S.offKind === 'meeting';
   setIcon($('#meetBtn'), 'meet', on ? 'End meeting (M)' : 'Meeting mode (M)'); $('#meetBtn').classList.toggle('on', on);
 }
-export function setAwayIcon() {
+function setAwayIcon() {
   const lunch = S.meeting && S.offKind === 'lunch';
   setIcon($('#awayBtn'), 'away', lunch ? 'Back from away (L)' : 'Away / lunch: releases the camera, not counted (L)'); $('#awayBtn').classList.toggle('on', lunch);
 }
-// Bookkeeping added in round 7: camera coverage, time reconciliation, the meeting / away timer and the break-suggestion ladder.
+// Camera coverage, time reconciliation, the meeting / away timer and the break-suggestion ladder.
 const TRACKING_INIT = (cam) => ({ camAtStart: !!cam, camSec: 0, trackedSec: 0, calFocused: 0, breakSpent: 0, offSec: 0, camReadyAt: null, suggestAt: 3600, suggestN: 0, stretchNotified: false });
-export const GAP_MS = 3000;               // a tick this late = page was suspended / computer slept
-export const GAP_PROMPT_MS = 120000;      // ...and this late = ask what to do with the missing time
-export const IDLE_UNKNOWN_MS = 10 * 60000; // 10 min with no usable detection = also ask
-export const TICK_MS = 200;               // fastest ticker period (also gives ~5 detections per second)
-export const IDLE_TICK_MS = 1000;         // timer only / paused / break: nothing to read, just keep the clock
+const GAP_MS = 3000;               // a tick this late = page was suspended / computer slept
+const GAP_PROMPT_MS = 120000;      // ...and this late = ask what to do with the missing time
+const IDLE_UNKNOWN_MS = 10 * 60000; // 10 min with no usable detection = also ask
+const TICK_MS = 200;               // fastest ticker period (also gives ~5 detections per second)
+const IDLE_TICK_MS = 1000;         // timer only / paused / break: nothing to read, just keep the clock
 
 // ----- starting, resuming, stopping -----
-export async function startSession(topic, goal) {
-  const palette = loadSessions().length % PALETTES.length;
+// Fresh live state: everything a study and a work session share, plus `opts` for the kind.
+function newSession(idPrefix, opts) {
   const now = Date.now();
-  for (const k of Object.keys(S)) delete S[k];            // fresh state
+  for (const k of Object.keys(S)) delete S[k];
   Object.assign(S, {
-    active: true, finishing: false, id: 's' + now.toString(36), topic, goal, palette, seed: now % 100000,
-    kind: 'study', sound: settings.nudgeSound, eye: settings.eyeBreak, startedAt: now,
-    type: settings.type, mode: settings.mode, cam: settings.useCam, phone: settings.usePhone,
-    focusSec: settings.focusMin * 60, breakSec: settings.breakMin * 60, rounds: settings.rounds,
-    round: 1, phase: 'focus', phaseStart: now, phaseEnd: null, eyeEnd: 0, lastTick: now,
+    active: true, finishing: false, id: idPrefix + now.toString(36), startedAt: now, lastTick: now,
+    palette: loadSessions().length % PALETTES.length, seed: now % 100000,
+    round: 1, phase: 'focus', phaseStart: now, phaseEnd: null, eyeEnd: 0,
     total: 0, focused: 0, unknown: 0, neutral: 0, calibT: 0, paused: false,
     dist: { away: 0, phone: 0, lookingAway: 0, sleepy: 0 }, events: [], cur: null,
-    state: settings.useCam ? 'calibrating' : 'off', fatigue: 0, fatiguePeak: 0,
+    state: opts.cam ? 'calibrating' : 'off', fatigue: 0, fatiguePeak: 0,
     sinceEye: 0, tiredT: 0, tiredOffered: false, breaks: 0,
-    meeting: false, offKind: null, lunchSec: 0, gapSec: 0, gaps: [], gap: null, lastDetectAt: now, ...TRACKING_INIT(settings.useCam),
+    meeting: false, offKind: null, lunchSec: 0, gapSec: 0, gaps: [], gap: null, lastDetectAt: now, ...TRACKING_INIT(opts.cam),
+    ...opts,
   });
-  S.phaseEnd = S.mode === 'pomodoro' ? now + S.focusSec * 1000 : null;
+  if (S.mode === 'pomodoro') S.phaseEnd = now + S.focusSec * 1000;
+}
+
+export async function startSession(topic, goal) {
+  newSession('s', {
+    kind: 'study', topic, goal, type: settings.type, mode: settings.mode, cam: settings.useCam, phone: settings.usePhone,
+    sound: settings.nudgeSound, eye: settings.eyeBreak,
+    focusSec: settings.focusMin * 60, breakSec: settings.breakMin * 60, rounds: settings.rounds,
+  });
   S.target = S.mode === 'pomodoro' ? S.focusSec * S.rounds : 50 * 60;
   if (isSandbox()) makeDemo('flowtime');
   await bootSession(false);
@@ -74,24 +81,13 @@ export async function startSession(topic, goal) {
 // Work session: same engine as Study, with tasks, meetings and interruptions on top.
 export async function startWorkSession(intent, tasks) {
   const w = settings.work;
-  const palette = loadSessions().length % PALETTES.length;
-  const now = Date.now();
-  for (const k of Object.keys(S)) delete S[k];
-  Object.assign(S, {
-    active: true, finishing: false, kind: 'work', id: 'w' + now.toString(36), topic: intent, goal: '', palette, seed: now % 100000,
-    type: 'work', mode: w.timer, cam: w.useCam, phone: w.usePhone, single: w.single, awaySec: w.awaySec,
-    sound: w.nudgeSound, eye: w.eyeBreak, startedAt: now,
+  newSession('w', {
+    kind: 'work', topic: intent, goal: '', type: 'work', mode: w.timer, cam: w.useCam, phone: w.usePhone, single: w.single, awaySec: w.awaySec,
+    sound: w.nudgeSound, eye: w.eyeBreak,
     focusSec: w.focusMin * 60, breakSec: w.breakMin * 60, rounds: w.rounds,
-    round: 1, phase: 'focus', phaseStart: now, phaseEnd: null, eyeEnd: 0, lastTick: now,
-    total: 0, focused: 0, unknown: 0, neutral: 0, calibT: 0, paused: false,
-    dist: { away: 0, phone: 0, lookingAway: 0, sleepy: 0 }, events: [], cur: null,
-    state: w.useCam ? 'calibrating' : 'off', fatigue: 0, fatiguePeak: 0,
-    sinceEye: 0, tiredT: 0, tiredOffered: false, breaks: 0,
-    meeting: false, offKind: null, meetingSec: 0, meetings: 0, interruptedSec: 0, graceUntil: 0, sinceSuggest: 0,
-    lunchSec: 0, gapSec: 0, gaps: [], gap: null, lastDetectAt: now, ...TRACKING_INIT(w.useCam),
+    meetingSec: 0, meetings: 0, interruptedSec: 0, graceUntil: 0, sinceSuggest: 0,
     interruptions: [], tasks: tasks.map((text, i) => ({ id: i + 1, text, done: false })),
   });
-  S.phaseEnd = S.mode === 'pomodoro' ? now + S.focusSec * 1000 : null;
   S.target = S.mode === 'pomodoro' ? S.focusSec * S.rounds : 3600;
   if (isSandbox()) makeDemo('open');
   await bootSession(false);
@@ -108,7 +104,7 @@ function fastForward(dtMs) {
   S.phaseStart -= extra; S.focused += extra / 1000; S.total += extra / 1000;
 }
 
-export async function resumeCamera() {
+async function resumeCamera() {
   if (!S.cam || !A.detector || S.retrying) return;
   S.retrying = true;
   try { await A.detector.start({ phone: S.phone && Q.p.phone }); A.detector.clearTimers(); }
@@ -169,7 +165,7 @@ export function logInterruption(reason = '') {
 $('#intBtn').onclick = () => logInterruption();
 
 // Shared by new + resumed sessions: builds the UI and starts the ticker / camera.
-export async function bootSession(resumed) {
+async function bootSession(resumed) {
   setAccent(S.palette);
   scene.flower = new Flower({ seed: S.seed, palette: S.palette, petals: 8, density: 0.65 });
   Object.assign(scene, { growth: resumed ? growthNow() : 0, health: 1, bloom: 0, wilt: 0, targetWilt: 0, cx: () => view.W / 2, baseY: () => scene.baseYv, scale: 1, dim: 1 });
@@ -208,7 +204,7 @@ export async function bootSession(resumed) {
 // "Preparing camera… 1/3" card with a progress ring while the camera, the face model and calibration come up.
 const PREP_STEPS = ['camera', 'face model', 'look at your screen'];
 let prepStep = 0;
-export function setPrep(step) {
+function setPrep(step) {
   prepStep = step;
   const el = $('#prep');
   el.classList.toggle('hidden', !step);
@@ -232,7 +228,7 @@ Q.onChange(() => {
   }
 });
 
-export async function startCamera() {
+async function startCamera() {
   A.detector ||= new FocusDetector(video);
   A.detector.reset();
   tuneDetector();
@@ -263,7 +259,7 @@ export async function startCamera() {
   }
 }
 
-export async function retryCamera() {
+async function retryCamera() {
   if (!S.active || !S.cam || S.retrying) return;
   S.retrying = true;
   try {
@@ -299,7 +295,7 @@ function retuneTicker() {
   const p = tickPlan(), key = p.ms + ':' + p.at;
   if (key !== tickKey) { tickKey = key; worker.postMessage({ cmd: 'start', ...p }); }
 }
-export function startTicker() {
+function startTicker() {
   stopTicker();
   const fallback = () => { worker?.terminate(); worker = null; if (!fallbackTimer) fallbackTimer = setInterval(tick, IDLE_TICK_MS / 2); };
   try {
@@ -310,7 +306,7 @@ export function startTicker() {
     retuneTicker();
   } catch { fallback(); }
 }
-export function stopTicker() {
+function stopTicker() {
   if (worker) { worker.postMessage({ cmd: 'stop' }); worker.terminate(); worker = null; }
   clearInterval(fallbackTimer); fallbackTimer = null;
 }
@@ -325,7 +321,7 @@ addEventListener('pagehide', persist);
 document.addEventListener('visibilitychange', () => { if (S.active) { if (!document.hidden) refresh(); retuneTicker(); } });
 addEventListener('beforeunload', (e) => { if (S.active && !S.demo) { persist(); e.preventDefault(); e.returnValue = ''; } });
 
-export const LIVE_MAX_AGE = 12 * 3600 * 1000;
+const LIVE_MAX_AGE = 12 * 3600 * 1000;
 export function showResumeCard() {
   const el = $('#resumeCard');
   const live = S.active || S.finishing ? null : loadLive();
@@ -334,7 +330,7 @@ export function showResumeCard() {
     const ago = Math.max(1, Math.round((Date.now() - live.savedAt) / 60000));
     const lw = live.S.kind === 'work';
     el.innerHTML = `<b>Resume ${lw ? 'work' : 'session'} on ${esc(live.S.topic)}?</b>
-      <span class="muted small">${mins(live.S.focused)} focused${lw ? ` · ${(live.S.tasks || []).filter((t) => t.done).length}/${(live.S.tasks || []).length} tasks` : ''} · saved ${ago < 90 ? ago + ' min' : Math.round(ago / 60) + ' h'} ago</span>
+      <span class="muted small">${dur(live.S.focused)} focused${lw ? ` · ${(live.S.tasks || []).filter((t) => t.done).length}/${(live.S.tasks || []).length} tasks` : ''} · saved ${ago < 90 ? ago + ' min' : Math.round(ago / 60) + ' h'} ago</span>
       <div class="row"><button class="primary" id="rsResume">Resume</button>
       <button class="ghost" id="rsFinish">${lw ? 'Finish &amp; wrap up' : 'Finish &amp; recall'}</button>
       <button class="ghost" id="rsDiscard">Discard</button></div>`;
@@ -346,12 +342,12 @@ export function showResumeCard() {
   }
   el.classList.add('hidden');
 }
-export async function resumeSession(live, finish) {
+async function resumeSession(live, finish) {
   const now = Date.now();
   const closedFor = now - live.savedAt;                    // time the page was closed doesn't count
   for (const k of Object.keys(S)) delete S[k];
   Object.assign(S, live.S, { active: true, retrying: false });
-  S.sound ??= settings.nudgeSound; S.eye ??= settings.eyeBreak;          // sessions saved by round 1
+  S.sound ??= settings.nudgeSound; S.eye ??= settings.eyeBreak;          // live sessions saved by an early version
   Object.assign(S, { camReadyAt: null, breakSpent: S.breakSpent || 0, camSec: S.camSec || 0, trackedSec: S.trackedSec || 0, offSec: S.offSec || 0, suggestAt: S.suggestAt ?? 3600, suggestN: S.suggestN || 0 });
   S.phaseStart += closedFor;
   if (S.phaseEnd) S.phaseEnd += closedFor;
@@ -362,7 +358,7 @@ export async function resumeSession(live, finish) {
   await bootSession(true);
 }
 
-export function setStatus(state, text) {
+function setStatus(state, text) {
   const el = $('#status');
   el.className = 'status ' + state;
   el.querySelector('span').textContent = text || statusLabel(state);
@@ -417,7 +413,7 @@ addEventListener('keydown', (e) => {
 
 // ----- the clock -----
 // Reads the camera (only at most ~5x/s inside the detector). Returns a state name.
-export function readDetector() {
+function readDetector() {
   if (!S.cam || !A.detector) return 'off';
   const r = A.detector.update();
   if (A.detector.camError) return 'camBusy';
@@ -532,9 +528,9 @@ function checkTiredness(dt, now) {
 // Work, Open / Flowtime: a gentle, dismissable break suggestion once you have worked a stretch without resting.
 // Only the first one of a stretch sends a desktop notification; later ones are quiet in-app cards, spaced 60, 90, then every 120 minutes.
 // "Snooze" waits 30 more minutes; "Not today" switches the suggestions off until tomorrow.
-export const BREAK_SPACING_MIN = [60, 90, 120];
+const BREAK_SPACING_MIN = [60, 90, 120];
 const BREAK_OFF = 'ff.breakOff';
-export const breaksOffToday = (now = Date.now()) => { try { return localStorage.getItem(BREAK_OFF) === isoDate(now); } catch { return false; } };
+const breaksOffToday = (now = Date.now()) => { try { return localStorage.getItem(BREAK_OFF) === isoDate(now); } catch { return false; } };
 function suggestWorkBreak() {
   if (!(S.kind === 'work' && S.mode !== 'pomodoro' && S.phase === 'focus' && !S.meeting && !S.cur) || S.sinceSuggest < (S.suggestAt ?? 3600)) return;
   if (breaksOffToday()) { S.suggestAt = S.sinceSuggest + 15 * 60; return; }          // checked rarely: a quarter-hour at a time
@@ -554,7 +550,7 @@ function checkEyeBreak() {
 }
 
 // DOM updates are cheap but not free: only when the clock shows a new second (or a second has passed), so at most ~1/s.
-export function softRefresh(now) {
+function softRefresh(now) {
   const c = clockText();
   if (c === S.shownClock && S.state === S.shownState && now - (S.refreshedAt || 0) < 1000) return;
   S.refreshedAt = now; S.shownClock = c; S.shownState = S.state;
@@ -583,7 +579,7 @@ export function advance(now, stateOf) {
   S.lastTick = now;
 }
 
-export function onPhaseEnd(at) {
+function onPhaseEnd(at) {
   if (S.phase === 'break') { endBreak(at, true); return; }
   if (S.meeting) { S.phaseEnd = at + 60000; return; }   // don't end a block in the middle of a meeting
   if (S.round >= S.rounds) {
@@ -594,7 +590,7 @@ export function onPhaseEnd(at) {
 }
 
 // Adds `dt` seconds spent in `state` to the right bucket and tracks distraction events.
-export function account(dt, state) {
+function account(dt, state) {
   if (dt <= 0) return;
   S.total += dt;
   if (S.phase !== 'focus') { S.breakSpent = (S.breakSpent || 0) + dt; return; }
@@ -647,9 +643,9 @@ export function refresh() {
   p.classList.toggle('off', !!S.meeting);
   setText($('#clock'), clockText());
   setText($('#round'), S.meeting ? `Focus clock paused at ${focusClockText()}` : pomo ? `Round ${Math.min(S.round, S.rounds)} of ${S.rounds}`
-    : work ? `${S.meetingSec ? `${mins(S.meetingSec)} in meetings · ` : ''}${breaksText}`
+    : work ? `${S.meetingSec ? `${dur(S.meetingSec)} in meetings · ` : ''}${breaksText}`
       : `${S.cam ? 'Break suggested when you tire' : 'Break suggested after 90 min'} · ${breaksText}`);
-  setText($('#focusedTxt'), mins(S.focused));
+  setText($('#focusedTxt'), dur(S.focused));
   if (work) {
     setText($('#scoreTxt'), S.interruptions.length);
     setText($('#growTxt'), `${tasksDone()}/${S.tasks.length}`);
@@ -706,7 +702,7 @@ export function endSession() {
 }
 
 // Where the wall clock went in the session that just ended (saved with it, shown as the reconciliation line).
-export function sessionTimes() {
+function sessionTimes() {
   return reconcile({
     startedAt: S.startedAt, endedAt: S.endedAt || Date.now(), focused: S.focused,
     offTask: distTotal() + (S.unknown || 0) + (S.neutral || 0) + (S.interruptedSec || 0),

@@ -5,11 +5,11 @@ import { setFavicon, setIdleChrome } from './chrome.js';
 import { showScreen } from './nav.js';
 import { updateDueBadge } from './setup.js';
 import { A, S, legendHook, scene, scoreNow, view } from './state.js';
-import { coverageNote, coverageOf, LOW_COVERAGE, POOR_COVERAGE, reconcileText } from '../worklog.js';
+import { coverageNote, coverageOf, LOW_COVERAGE, POOR_COVERAGE, reconcileText, dur } from '../worklog.js';
 import { trackingFields } from './session.js';
 import { maybeOfferEod } from './eod.js';
 import { shareState } from './share.js';
-import { $, $$, chipGroup, clamp, esc, fmt, linesOf, mins, setAccent } from './ui.js';
+import { $, $$, chipGroup, clamp, esc, fmt, linesOf, setAccent } from './ui.js';
 // Backdrop flower for the card screens (recall, reflect, wrap-up, compare): beside the card on wide screens, so it never pokes out
 // from underneath it; on narrow screens it is only a faint wash behind the card.
 export function placeAside(dim = 0.72) {
@@ -53,7 +53,7 @@ $('#recallDone').onclick = () => {
 };
 
 // ---------- REFLECT ----------
-export const goalChips = chipGroup('goalMet', 'partly');
+const goalChips = chipGroup('goalMet', 'partly');
 export function showReflect() {
   setIdleChrome();
   showScreen('reflect');
@@ -76,7 +76,7 @@ export function showReflect() {
   if (!S.cam) tip = 'Camera was off, so focus was counted on trust. Turn the webcam on for real feedback.';
   if (poor) tip = `The camera could only track ${cov}% of this session, so these numbers are a rough guide, not a verdict. Check that the camera sees your face, the light is good and no other app is using it.`;
   $('#summary').innerHTML = `
-    <div><b>${mins(S.focused)}</b><span>focused</span></div>
+    <div><b>${dur(S.focused)}</b><span>focused</span></div>
     <div><b>${score}%</b><span>focus score${cov != null && cov < LOW_COVERAGE ? ' (of tracked time)' : ''}</span></div>
     <div><b>${S.points.length}</b><span>points recalled</span></div>
     <div><b>${S.events.length}</b><span>distractions${S.events.length ? ': ' + Object.entries(counts).map(([k, v]) => `${label[k]} ×${v}`).join(', ') : ''}</span></div>
@@ -132,11 +132,11 @@ export function showBloom(s, kind) {
   if (work && kind === 'new') {
     $('#bloomEyebrow').textContent = 'Work log saved';
     $('#bloomTitle').textContent = `${s.points.length} petal${s.points.length === 1 ? '' : 's'} from what you got done`;
-    $('#bloomSub').textContent = `${mins(s.focused)} focused on ${s.topic}. Work flowers live in Today and never wilt.` + (s.nextStep ? ` Next time: ${s.nextStep}` : '');
+    $('#bloomSub').textContent = `${dur(s.focused)} focused on ${s.topic}. Work flowers live in Today and never wilt.` + (s.nextStep ? ` Next time: ${s.nextStep}` : '');
   } else if (kind === 'new') {
     $('#bloomEyebrow').textContent = 'Planted in your garden';
     $('#bloomTitle').textContent = `${s.points.length} petal${s.points.length === 1 ? '' : 's'} from what you remembered`;
-    $('#bloomSub').textContent = `${mins(s.focused)} focused on ${s.topic}. Revise it in ${next} day${next === 1 ? '' : 's'} to keep it blooming. Spacing out revisions is how memories last.`;
+    $('#bloomSub').textContent = `${dur(s.focused)} focused on ${s.topic}. Revise it in ${next} day${next === 1 ? '' : 's'} to keep it blooming. Spacing out revisions is how memories last.`;
   } else {
     $('#bloomEyebrow').textContent = 'Revived';
     $('#bloomTitle').textContent = s.lastScore >= 60 ? 'Memory strengthened 🌸' : 'Watered. Keep going.';
@@ -161,7 +161,7 @@ export function startRevise(s) {
   });
 }
 
-export const STOP = new Set('the a an and or of to in is are was were be for on with by as at from that this it its into than then also'.split(' '));
+const STOP = new Set('the a an and or of to in is are was were be for on with by as at from that this it its into than then also'.split(' '));
 export const words = (t) => new Set(t.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter((w) => w.length > 2 && !STOP.has(w)) || []);
 export function matches(point, recallWords) {
   const w = [...words(point)];
@@ -169,7 +169,7 @@ export function matches(point, recallWords) {
   const hit = w.filter((x) => recallWords.has(x) || [...recallWords].some((r) => r.length > 4 && (r.startsWith(x.slice(0, 5)) || x.startsWith(r.slice(0, 5))))).length;
   return hit / w.length >= 0.5;
 }
-export function showCompare(s, newPts) {
+function showCompare(s, newPts) {
   placeAside(0.7);
   showScreen('compare');
   const rw = words(newPts.join(' '));

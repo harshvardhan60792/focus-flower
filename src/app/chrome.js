@@ -36,7 +36,7 @@ export const FAV_COL = {
   sleepy: '#7aa8ff', paused: '#a39aa6', off: '#a39aa6', unknown: '#a39aa6', camBusy: '#a39aa6', break: '#8ad6c4', idle: '#ff5c8a',
   meeting: '#b48cff', interrupted: '#ffbe5c', lunch: '#8ad6c4',
 };
-export const favCache = {};
+const favCache = {};
 let favKey = '';
 export function setFavicon(key) {
   if (key === favKey) return;

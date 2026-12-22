@@ -5,9 +5,9 @@ export const LM_IDX = [...L_EYE, ...R_EYE, 1, 234, 454, 10, 152, 13, 14, 78, 308
 export const LM_POS = Object.fromEntries(LM_IDX.map((id, i) => [id, i]));   // mesh index -> slot in the packed array
 // Models are self-hosted in /models (see scripts/fetch-models.mjs); the original Google URLs are only a fallback
 // for when the local copy is missing (e.g. a build made without network access).
-export const FACE_MODEL_REMOTE =
+const FACE_MODEL_REMOTE =
   'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
-export const COCO_MODEL_REMOTE = 'https://storage.googleapis.com/tfjs-models/savedmodel/ssdlite_mobilenet_v2/model.json';
+const COCO_MODEL_REMOTE = 'https://storage.googleapis.com/tfjs-models/savedmodel/ssdlite_mobilenet_v2/model.json';
 export const modelsBase = () => new URL('models/', document.baseURI).href;       // main thread only; workers get it via the init message
 export const faceModelUrls = (base) => [base + 'face_landmarker.task', FACE_MODEL_REMOTE];
 export const cocoModelUrls = (base) => [base + 'coco-ssd/model.json', COCO_MODEL_REMOTE];
@@ -18,7 +18,7 @@ export async function firstWorking(urls, make) {
   throw err;
 }
 // Frames sent to the worker are downscaled: the models resize internally anyway, and it keeps transfers tiny.
-export const FRAME_W = 320, FRAME_H = 240;
+export const FRAME_W = 320;
 
 // PRIVACY: MediaPipe's JS bundle phones home usage statistics (POST https://odml.pa.googleapis.com/v1/log; no video, but it
 // is still traffic, and it fails offline). We never want that: answer those requests locally with an empty "200 OK" so the

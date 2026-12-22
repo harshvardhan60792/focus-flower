@@ -9,8 +9,6 @@ import { A, S, scene, settings, view } from './state.js';
 import { $, announce, closeModal, closeOverlay } from './ui.js';
 
 const DONE = 'ff.onboardDone', HOW = 'ff.tutorial';
-export const onboardingDone = () => { try { return localStorage.getItem(DONE) === '1'; } catch { return true; } };
-export const tutorialActive = () => !!t;
 
 const work = () => settings.appMode === 'work';
 const touch = () => matchMedia('(pointer: coarse)').matches;

@@ -10,7 +10,7 @@
 // Smoothing: an event only counts after it lasts a few seconds.
 // The models run in a Web Worker (src/vision.worker.js) so the page stays smooth; if workers / createImageBitmap
 // are unavailable (or the worker fails) the same models run on the main thread (loaded lazily).
-import { L_EYE, R_EYE, LM_POS, FRAME_W, FRAME_H, modelsBase, faceModelUrls, cocoModelUrls, firstWorking, blockTelemetry } from './vision-shared.js';
+import { L_EYE, R_EYE, LM_POS, FRAME_W, modelsBase, faceModelUrls, cocoModelUrls, firstWorking, blockTelemetry } from './vision-shared.js';
 
 const workerSupported = () => typeof Worker !== 'undefined' && typeof createImageBitmap === 'function';
 
@@ -25,7 +25,7 @@ export const PROFILES = {
 // Work profile: built for multi-monitor desks and office life. By default only "away from desk"
 // is flagged. Looking away / down and eyes-closing are never flagged (fatigue is still measured
 // so we can suggest a break). With `single` (one screen) looking away is flagged, generously.
-export function workProfile({ awaySec = 30, single = false } = {}) {
+function workProfile({ awaySec = 30, single = false } = {}) {
   return {
     away: Math.max(5, awaySec),
     look: single ? 20 : Infinity,
@@ -38,7 +38,7 @@ export function workProfile({ awaySec = 30, single = false } = {}) {
 // Yawn gate. A yawn is a LONG, slow mouth opening, so talking / eating / laughing must not count.
 //   - mouth must be open (ratio > OPEN) for > 2.5 s, or > 1.5 s with the eyes partly narrowed
 //   - if the mouth keeps opening and closing (>= 4 open/close flips in 4 s) you are talking: ignore
-export class YawnGate {
+class YawnGate {
   constructor() { this.reset(); }
   reset() { this.openFor = 0; this.counted = false; this.isOpen = false; this.flips = []; this.talking = false; }
   // now: ms, dt: s, mouth: ratio, eyeRatio: current EAR / calibrated EAR (1 = wide open eyes)
@@ -65,9 +65,7 @@ export class FocusDetector {
     this.camOn = false;         // camera stream currently live
     this.camError = null;       // 'busy' | 'ended' when the camera is unusable (e.g. a meeting app has it)
     this.phoneEnabled = true;
-    this.onCamLost = null;
-    this.minGap = 220;          // ms between detection runs (when no gapFn is set)
-    this.gapFn = null;          // () => ms, from the quality tier
+    this.gapFn = () => 220;     // ms between detection runs (the app sets it from the quality tier)
     this.frameW = FRAME_W;      // width of the frame handed to the model
     this.camSize = [640, 480];  // capture size asked from the camera (applies at the next open)
     this.worker = null;         // vision worker (null = main-thread inference)
@@ -107,8 +105,6 @@ export class FocusDetector {
     this.gen++; this.resultAt = performance.now();
   }
 
-  setMinGap(ms) { this.minGap = ms; }
-
   setPhone(on) { this.phoneEnabled = !!on; if (on) this.loadPhone(); }
 
   // Opens the camera (if needed) and loads models (only once). Safe to call every session.
@@ -138,7 +134,6 @@ export class FocusDetector {
     this.track = stream.getVideoTracks()[0];
     this.track.addEventListener('ended', () => {
       this.camOn = false; this.camError = 'ended';
-      this.onCamLost?.();
     });
     this.video.srcObject = stream;
     await this.video.play();
@@ -247,7 +242,7 @@ export class FocusDetector {
     if (this.worker && now - this.resultAt > 6000 && this.state !== 'unknown') this.state = 'unknown';   // worker silent
     // Up to ~5 runs per second (fewer on weak machines, hidden pages or under load: see quality.js). On a slow CPU (no GPU
     // delegate) the gap also stretches so detection never uses more than ~10% of one core. Calibration stays brisk.
-    let base = this.gapFn ? this.gapFn() : this.minGap;
+    let base = this.gapFn();
     if (!this.calib.done) base = Math.min(base, 350);
     const gap = Math.max(base, Math.min(1000, (this.runMs || 0) / 0.10));
     const since = this.worker ? now - this.lastSent : now - this.last;

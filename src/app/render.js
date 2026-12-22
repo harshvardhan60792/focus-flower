@@ -1,4 +1,5 @@
 // Background canvas loop, the ASCII camera mirror and the big flower.
+import { FAV_COL } from './chrome.js';
 import { video } from './session.js';
 import { Q } from './quality.js';
 import { A, GOOD, legendHook, NEUTRAL, S, growthNow, scene, seedGrowth, view } from './state.js';
@@ -11,10 +12,10 @@ let DPR = 1;
 // every frame ("Commit" on the main thread), so its cost grows with its area: a full 1440x900 canvas for a flower ~500 px wide wasted ~2/3 of it.
 // The particles are drawn at a lower internal resolution (quality tier: 0.6 .. 0.34) and smoothed up by the browser: that makes each square a
 // soft glowing dot and cuts the pixels to raster / copy. The words get their own full-resolution canvas on top, so text stays sharp.
-export const wbg = document.createElement('canvas');
+const wbg = document.createElement('canvas');
 wbg.id = 'bgw'; wbg.setAttribute('aria-hidden', 'true'); wbg.style.display = 'none';
 bg.after(wbg);
-export const wctx = wbg.getContext('2d');
+const wctx = wbg.getContext('2d');
 let box = { x: 0, y: 0, w: 0, h: 0 };
 let wordsAt = 0;
 function applyBox(x, y, w, h) {
@@ -39,16 +40,15 @@ resize();
 
 // ASCII mirror: you, drawn in characters, coloured by focus state
 export const mirror = $('#mirror');
-export const mctx = mirror.getContext('2d');
+const mctx = mirror.getContext('2d');
 export const mirrorBox = $('#mirrorBox');
 let edgeCol = '';
 export const small = document.createElement('canvas');
 small.width = 48; small.height = 36;
-export const sctx = small.getContext('2d', { willReadFrequently: true });
-export const RAMP = ' .:-=+*#%@';
-export const STATE_COL = { lunch: '#8ad6c4', meeting: '#b48cff', interrupted: '#ffbe5c', unknown: '#a39aa6', camBusy: '#a39aa6', break: '#a39aa6', focused: '#5fe0a0', calibrating: '#ffbe5c', lookingAway: '#ffbe5c', phone: '#ff6b6b', away: '#ff6b6b', sleepy: '#7aa8ff', paused: '#a39aa6', off: '#a39aa6' };
+const sctx = small.getContext('2d', { willReadFrequently: true });
+const RAMP = ' .:-=+*#%@';
 export const glyphs = document.createElement('canvas'); let glyphKey = '';
-export function drawMirror() {
+function drawMirror() {
   if (mirrorBox.classList.contains('hidden') || !S.cam || video.readyState < 2 || document.hidden || S.state === 'camBusy' || S.meeting || !Q.p.mirror || A.widget) return;
   sctx.save(); sctx.scale(-1, 1);
   sctx.drawImage(video, -small.width, 0, small.width, small.height);
@@ -56,7 +56,7 @@ export function drawMirror() {
   const d = sctx.getImageData(0, 0, small.width, small.height).data;
   mctx.fillStyle = '#050407'; mctx.fillRect(0, 0, mirror.width, mirror.height);
   const cw = mirror.width / small.width, ch = mirror.height / small.height;
-  const col = STATE_COL[S.paused ? 'paused' : S.state] || '#fff';
+  const col = FAV_COL[S.paused ? 'paused' : S.state] || '#fff';
   if (col !== edgeCol) { edgeCol = col; mirrorBox.style.setProperty('--edge', col); }      // the frame takes the status colour
   const gw = Math.ceil(cw), gh = Math.ceil(ch);
   if (glyphKey !== col + gw + 'x' + gh) {                    // glyph atlas: drawImage per cell is far cheaper than fillText
@@ -197,7 +197,7 @@ function draw(now, inSession) {
       const cc = c.getContext('2d');
       cc.clearRect(0, 0, c.width, c.height);
       cc.globalAlpha = g.alpha ?? 1;
-      g.f.draw(cc, c.width, c.height, t + g.s.seed, { bloom: false, growth: Math.max(0.55, g.s.growth), health: 1, wilt: g.wilt, scale: g.ghost ? 1.2 : 1.45, baseY: c.height * 1.02, spin: !REDUCED && !Q.p.still, twinkle: !REDUCED && Q.p.twinkle, quality: Q.p });
+      g.f.draw(cc, c.width, c.height, t + g.s.seed, { bloom: false, growth: Math.max(0.55, g.s.growth), health: 1, wilt: g.wilt, scale: 1.45, baseY: c.height * 1.02, spin: !REDUCED && !Q.p.still, twinkle: !REDUCED && Q.p.twinkle, quality: Q.p });
       cc.globalAlpha = 1;
     }
   }

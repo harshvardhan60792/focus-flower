@@ -1,12 +1,11 @@
 // Always-on-top mini widget using the Document Picture-in-Picture API (Chrome/Edge 116+).
 // Shows the growing flower, timer, status and a few buttons in a small floating window.
 import { Flower } from './flower.js';
+import { ICONS } from './icons.js';
 import { dur } from './worklog.js';
 import { Q } from './app/quality.js';
 
 export const widgetSupported = () => typeof window !== 'undefined' && 'documentPictureInPicture' in window;
-
-import { ICONS } from './icons.js';
 
 // Layout: a flex column. The flower canvas takes whatever height is left, so the widget scales from ~200x260 to ~360x480+.
 const WIDGET_CSS = `
@@ -76,7 +75,7 @@ function copyStyles(from, to) {
   for (const v of ['--accent', '--accent2']) to.documentElement.style.setProperty(v, cs.getPropertyValue(v));
 }
 
-// model(): current view data. actions: { togglePause, takeBreak, finish }.
+// model(): current view data. actions: see widgetActions in app/widgetui.js.
 export async function openWidget({ model, actions, onClose }) {
   const pip = await window.documentPictureInPicture.requestWindow({ width: 260, height: 340 });
   const doc = pip.document;
@@ -108,7 +107,6 @@ export async function openWidget({ model, actions, onClose }) {
   };
 
   let flower = null, flowerKey = '', growth = 0, health = 1, stopped = false, last = 0, reduced = false;
-  const fmtDur = dur;
   const text = (s, v) => { const e = q(s), t = String(v); if (e.textContent !== t) e.textContent = t; };
   const icon = (s, name) => { const e = q(s); if (e.dataset.ico !== name) { e.dataset.ico = name; e.innerHTML = ICONS[name]; } };
   const setFlower = (m) => {
@@ -144,7 +142,7 @@ export async function openWidget({ model, actions, onClose }) {
     reduced = !!m.reduced;
     q('.lu').classList.toggle('on', m.away); q('.lu').disabled = m.isBreak || (m.offBusy && !m.away);
     q('.lu').title = q('.lu').ariaLabel = m.away ? 'Back from away (L)' : 'Away / lunch (L)';
-    text('.gt', `${fmtDur(m.goal.done)} / ${fmtDur(m.goal.target)}`);
+    text('.gt', `${dur(m.goal.done)} / ${dur(m.goal.target)}`);
     q('.gbar i').style.width = Math.round(Math.min(1, m.goal.done / Math.max(1, m.goal.target)) * 100) + '%';
     q('.br').disabled = m.isBreak;
     icon('.cm', m.cam ? 'cam' : 'camoff'); q('.cm').classList.toggle('on', !m.cam);

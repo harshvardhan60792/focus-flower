@@ -2,14 +2,14 @@
 import { chime } from '../audio.js';
 import { BLOOM_MIN, Flower } from '../flower.js';
 import { addSession, clearLive } from '../store.js';
-import { coverageNote, hhmm, reconcileText } from '../worklog.js';
+import { coverageNote, hhmm, reconcileText, dur } from '../worklog.js';
 import { setIdleChrome } from './chrome.js';
 import { go, showScreen } from './nav.js';
 import { persist, refresh, trackingFields } from './session.js';
 import { A, S, currentTask, growthNow, isWorkS, scene, scoreNow, view } from './state.js';
 import { openEod } from './eod.js';
 import { placeAside, showBloom } from './study.js';
-import { $, $$, esc, linesOf, mins, setAccent, toast } from './ui.js';
+import { $, $$, esc, linesOf, setAccent, toast } from './ui.js';
 export function completeTask() {
   const t = currentTask(); if (!isWorkS() || !t) return;
   t.done = true; t.doneAt = Date.now();
@@ -17,7 +17,7 @@ export function completeTask() {
   toast('✓ ' + t.text, 1800);
   refresh(); A.widget?.update(); persist();
 }
-export function addSessionTask(text) {
+function addSessionTask(text) {
   text = (text || '').trim(); if (!isWorkS() || !text) return;
   S.tasks.push({ id: Date.now(), text, done: false });
   refresh(); A.widget?.update(); persist();
@@ -49,22 +49,22 @@ export function showWrapup() {
   renderWrapSummary();
   showWrapEod();
 }
-export const wrapDoneTasks = () => $$('#wrapTasks input').filter((b) => b.checked).map((b) => S.tasks[+b.dataset.i].text);
-export function syncWrapDone(force) {
+const wrapDoneTasks = () => $$('#wrapTasks input').filter((b) => b.checked).map((b) => S.tasks[+b.dataset.i].text);
+function syncWrapDone(force) {
   if (wrapDirty && !force) return;
   $('#wrapDone').value = wrapDoneTasks().join('\n');
   updateWrapCount();
 }
-export function wrapPoints() {
+function wrapPoints() {
   const seen = new Set();
   return linesOf($('#wrapDone').value).filter((l) => { const k = l.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
 }
-export function updateWrapCount() { const n = wrapPoints().length; $('#wrapCount').textContent = `${n} petal${n === 1 ? '' : 's'}`; }
-export function renderWrapSummary() {
+function updateWrapCount() { const n = wrapPoints().length; $('#wrapCount').textContent = `${n} petal${n === 1 ? '' : 's'}`; }
+function renderWrapSummary() {
   const cov = coverageNote({ camSec: S.camSec, trackedSec: S.trackedSec }), recon = reconcileText(trackingFields().times);
   $('#wrapSummary').innerHTML = `
-    <div><b>${mins(S.focused)}</b><span>focused</span></div>
-    <div><b>${mins(S.meetingSec)}</b><span>in meetings</span></div>
+    <div><b>${dur(S.focused)}</b><span>focused</span></div>
+    <div><b>${dur(S.meetingSec)}</b><span>in meetings</span></div>
     <div><b>${wrapDoneTasks().length}/${S.tasks.length}</b><span>tasks done</span></div>
     <div><b>${S.interruptions.length}</b><span>interruptions</span></div>
     ${cov ? `<div class="cov">📷 ${cov}</div>` : ''}
@@ -73,7 +73,7 @@ export function renderWrapSummary() {
 $('#wrapTasks').addEventListener('change', () => { syncWrapDone(); renderWrapSummary(); });
 $('#wrapDone').addEventListener('input', () => { wrapDirty = true; updateWrapCount(); });
 // After 17:00 the wrap-up offers "Save & done for today": saves the log, then opens the end-of-day review.
-export const showWrapEod = () => $('#wrapEod').classList.toggle('hidden', new Date().getHours() < 17);
+const showWrapEod = () => $('#wrapEod').classList.toggle('hidden', new Date().getHours() < 17);
 $('#wrapEod').onclick = () => { $('#wrapSave').click(); go('today'); openEod(); };
 $('#wrapSave').onclick = () => {
   const now = Date.now();

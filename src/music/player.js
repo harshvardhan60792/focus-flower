@@ -5,7 +5,7 @@ import { MUSIC_BASE } from '../config.js';
 import { deleteFile, getFile, listFiles, putFile } from './db.js';
 
 const KEY = 'ff.music.v1', PKEY = 'ff.playlists.v1';
-export const SAVE_CACHE = 'ff-music-v1';        // not "focus-flower-…": the service worker must never clear it
+const SAVE_CACHE = 'ff-music-v1';        // not "focus-flower-…": the service worker must never clear it
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full */ } };
 

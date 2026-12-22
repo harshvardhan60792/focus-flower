@@ -3,7 +3,7 @@
 // machine: it drops quickly when drawing gets expensive or the main thread stalls, and climbs back slowly (hysteresis).
 // No app imports here (state.js imports this file).
 
-export const TIERS = ['Ultra', 'High', 'Medium', 'Low', 'Potato'];
+const TIERS = ['Ultra', 'High', 'Medium', 'Low', 'Potato'];
 // density: particle multiplier; fps / homeFps: flower redraws per second in a session / elsewhere; widgetFps: pop-out widget;
 // scale: flower canvas resolution; size: particle size multiplier (fewer but bigger on weak machines);
 // detGap: ms between camera checks; frame: width of the frame handed to the model; cam: camera capture size;
@@ -16,7 +16,7 @@ export const PROFILES = [
   { density: 0.3, fps: 0.5, homeFps: 0.1, widgetFps: 0.5, scale: 0.34, size: 1.8, halo: false, motes: false, twinkle: false, mirror: false, detGap: 900, frame: 160, cam: [320, 240], phone: false, fx: false, anim: false, still: true },
 ];
 // the "Performance" setting
-export const MODES = { auto: 'Auto', high: 'High', balanced: 'Balanced', saver: 'Battery saver (potato)' };
+const MODES = { auto: 'Auto', high: 'High', balanced: 'Balanced', saver: 'Battery saver (potato)' };
 const FIXED = { high: 1, balanced: 2, saver: 4 };
 
 const listeners = new Set();
@@ -63,7 +63,7 @@ function slice(ctx) {
   return performance.now() - t0;
 }
 // ms per slice -> tier. Measured here: ~5 ms on a modern desktop core, ~6x that under 6x CPU throttling.
-export const benchTier = (ms) => (ms < 6 ? 0 : ms < 10 ? 1 : ms < 18 ? 2 : ms < 30 ? 3 : 4);
+const benchTier = (ms) => (ms < 6 ? 0 : ms < 10 ? 1 : ms < 18 ? 2 : ms < 30 ? 3 : 4);
 
 function benchmark(done) {
   const c = document.createElement('canvas'); c.width = c.height = 256;

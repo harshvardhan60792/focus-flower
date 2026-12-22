@@ -1,6 +1,6 @@
 // The Music sheet: categories, track list, own files and playlists, player controls, offline storage, credits.
 import { NOISE_TYPES } from '../audio.js';
-import { $, $$, closeModal, esc, openModal, setIcon, toast } from '../app/ui.js';
+import { $, closeModal, esc, openModal, setIcon, toast } from '../app/ui.js';
 import * as P from './player.js';
 
 const CATS = [
