@@ -15,13 +15,14 @@ export const setText = (el, v) => { const t = String(v); if (el.textContent !== 
 // One duration format everywhere: 40s, 45m, 3h 15m (see worklog.dur). `mins` is kept as the short name.
 export const mins = dur;
 export const REDUCED = reducedMotion();
+addEventListener('scroll', () => document.body.classList.toggle('scrolled', scrollY > 8), { passive: true });
 export const isMobile = () => innerWidth <= 560;
 export const DAY = 86400000;
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const linesOf = (t) => t.split('\n').map((l) => l.replace(/^[-*•\d.)\s]+/, '').trim()).filter((l) => l.length > 1);
 
 // "5🔥 ❄": a snowflake for every streak freeze that bridged a missed day
-export const streakText = (info) => `${info.count}🔥${info.frozen.length ? ' ' + '❄'.repeat(Math.min(3, info.frozen.length)) : ''}`;
+export const streakText = (info) => `${info.count}${info.count ? '🔥' : ''}${info.frozen.length ? ' ' + '❄'.repeat(Math.min(3, info.frozen.length)) : ''}`;
 export const streakTitle = (info) => (info.frozen.length ? `A streak freeze covered ${info.frozen.length} missed day${info.frozen.length === 1 ? '' : 's'} (one free per week).` : '') + (info.freezeLeft ? ' This week\'s streak freeze is ready.' : ' This week\'s streak freeze is used.');
 export function setAccent(pal) {
   const p = PALETTES[pal % PALETTES.length];

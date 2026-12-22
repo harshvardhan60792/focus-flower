@@ -51,7 +51,7 @@ function renderList() {
     }).join('') + `<li class="muVolRow"><label>Noise volume <input type="range" id="muNoiseVol" min="0" max="0.6" step="0.01" value="${P.prefs.noiseVol}" /></label></li>`;
     return;
   }
-  if (cat === 'mine') $('#muTop').innerHTML = '<label class="ghost fileBtn">＋ Add audio files<input type="file" id="muFiles" accept="audio/*" multiple hidden /></label><span class="muted small">Kept in this browser only.</span>';
+  if (cat === 'mine') $('#muTop').innerHTML = '<label class="ghost fileBtn">＋ Add audio files<input type="file" id="muFiles" accept="audio/*" multiple class="sr-only" /></label><span class="muted small">Kept in this browser only.</span>';
   if (cat === 'lists') {
     if (!P.playlists.some((p) => p.id === listId)) listId = P.playlists[0]?.id || null;
     $('#muTop').innerHTML = `<div class="chips">${P.playlists.map((p) => `<button type="button" data-act="open" data-pl="${p.id}" class="${p.id === listId ? 'on' : ''}">${esc(p.name)} (${p.tracks.length})</button>`).join('')}</div>
@@ -69,26 +69,23 @@ function renderPlayer() {
   $('#muNowSub').textContent = [t?.artist, P.noiseOn ? '+ ' + P.noiseName() : ''].filter(Boolean).join(' · ');
   setIcon($('#muToggle'), P.playing() ? 'pause' : 'play', P.playing() ? 'Pause music (P)' : 'Play music (P)');
   $('#muShuffle').classList.toggle('on', P.prefs.shuffle); $('#muShuffle').setAttribute('aria-pressed', P.prefs.shuffle);
-  const L = { all: ['🔁', 'Loop: all'], one: ['🔂', 'Loop: one track'], off: ['→', 'Loop: off'] }[P.prefs.loop];
-  $('#muLoop').textContent = L[0]; $('#muLoop').title = L[1]; $('#muLoop').setAttribute('aria-label', L[1]);
+  const L = { all: ['loop', 'Loop: all'], one: ['loop1', 'Loop: one track'], off: ['loop', 'Loop: off'] }[P.prefs.loop];
+  setIcon($('#muLoop'), L[0], L[1]);
   $('#muLoop').classList.toggle('on', P.prefs.loop !== 'off');
   $('#muVol').value = P.prefs.volume;
   $('#muFade').checked = P.prefs.fadeBreaks;
   $('#muSleep').options[0].textContent = P.sleepAt ? `Stops in ${Math.max(1, Math.round((P.sleepAt - Date.now()) / 60000))} min` : 'Off';
   if (!P.sleepAt) $('#muSleep').value = '0';
 }
-async function renderStore() {
-  const bytes = P.savedBytes();
-  let text = `${P.saved.size} saved for offline · ${mb(bytes)}`;
-  try { const e = await navigator.storage.estimate(); text += ` · browser storage ${mb(e.usage)} of ${mb(e.quota)}`; $('#muMeter').max = e.quota; $('#muMeter').value = e.usage; } catch { /* unsupported */ }
-  $('#muStore').textContent = text;
+function renderStore() {
+  $('#muStore').textContent = `${P.saved.size} saved for offline · ${mb(P.savedBytes())}`;
   $('#muClear').disabled = !P.saved.size;
 }
 function render() {
   if (root.classList.contains('hidden')) return;           // closed: no work
   const focus = document.activeElement, li = focus?.closest?.('#muList li'), sel = li ? `#muList li[data-id="${CSS.escape(li.dataset.id || '')}"] [data-act="${focus.dataset.act}"]` : null;
   const scroll = list.scrollTop;
-  $('#muCats').innerHTML = CATS.map(([k, n]) => `<button type="button" data-cat="${k}" aria-pressed="${k === cat}" class="${k === cat ? 'on' : ''}">${n}</button>`).join('');
+  $('#muCats').innerHTML = CATS.map(([k, n]) => `<button type="button" data-cat="${k}" aria-pressed="${k === cat && !credits}" class="${k === cat && !credits ? 'on' : ''}">${n}</button>`).join('');
   if (!list.contains(focus) || focus.tagName !== 'INPUT') renderList();
   list.scrollTop = scroll;
   if (sel) list.querySelector(sel)?.focus();

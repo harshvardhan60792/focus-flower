@@ -41,7 +41,6 @@
       <button type="button" role="tab" id="tabWork" aria-controls="setupWork" aria-selected="false" data-v="work">💼 Work</button>
     </div>
     <form id="setup" class="panel" role="tabpanel" aria-labelledby="tabStudy">
-      <button type="button" id="quickStudy" class="quick hidden"></button>
       <label class="mainField">What are you studying?
         <input id="topic" list="topics" required maxlength="60" autocomplete="off" placeholder="e.g. Computer Networks – Unit 2" />
         <datalist id="topics"></datalist>
@@ -49,7 +48,7 @@
       <details class="more opts" id="optStudy">
         <summary><span class="optTitle">Options</span><span class="optSum" id="optSumStudy"></span></summary>
         <div class="optBody">
-          <label>Goal for this session <span class="muted">(optional)</span>
+          <label><span>Goal for this session <span class="muted">(optional)</span></span>
             <input id="goal" maxlength="120" placeholder="e.g. Understand TCP handshake + solve 5 questions" />
           </label>
           <div class="field">
@@ -85,7 +84,6 @@
           </div>
         </div>
       </details>
-      <p class="hint">🔒 Your video never leaves this device and is never recorded. Everything works offline once installed.</p>
       <div class="camChoice">
         <div class="chips seg" data-name="cam" role="group" aria-label="Camera">
           <button type="button" data-v="cam" class="on" title="Use the webcam to notice when you drift">📷 Focus check (camera)</button>
@@ -97,7 +95,6 @@
     </form>
 
     <form id="setupWork" class="panel hidden" role="tabpanel" aria-labelledby="tabWork">
-      <button type="button" id="quickWork" class="quick hidden"></button>
       <div id="nextStepCard" class="reminder hidden"></div>
       <label class="mainField">What are you working on?
         <input id="wIntent" required maxlength="80" list="wIntents" autocomplete="off" placeholder="e.g. Ship the billing export" />
@@ -142,7 +139,7 @@
           </div>
         </div>
       </details>
-      <p class="hint">Press <b>?</b> for all keyboard shortcuts. 🔒 Your video never leaves this device.</p>
+      <p class="hint">Press <b>?</b> for all keyboard shortcuts.</p>
       <div class="camChoice">
         <div class="chips seg" data-name="wcam" role="group" aria-label="Camera">
           <button type="button" data-v="cam" class="on" title="Use the webcam to notice when you drift">📷 Focus check (camera)</button>
@@ -205,7 +202,7 @@
       <div id="gapCard" class="miniCard hidden"></div>
       <div id="notifCard" class="miniCard hidden">
         <b>Get a desktop alert?</b>
-        <span>Get a desktop alert when a break starts or you've been away. Only used while this tab is in the background.</span>
+        <span>For breaks and long distractions, only while you're in another tab or app.</span>
         <div class="row"><button type="button" class="primary" id="notifAllow">Allow</button><button type="button" class="ghost" id="notifNo">Not now</button></div>
       </div>
       <div id="firstTip" class="miniCard hidden">
@@ -235,12 +232,12 @@
   <!-- RECALL (brain dump) -->
   <section id="recall" class="screen hidden">
     <div class="panel wide">
-      <p class="eyebrow" id="recallEyebrow">Brain dump</p>
+      <p class="eyebrow" id="recallEyebrow">Recall</p>
       <h2 id="recallTitle">What do you remember?</h2>
       <p class="sub" id="recallSub">Close your notes. Write every point you can recall, one per line.
         Each point becomes a petal. Testing yourself like this is the most effective way to make it stick.</p>
       <div class="recallTimer"><span id="recallClock">2:00</span><span class="muted"> suggested</span></div>
-      <textarea id="recallText" rows="9" placeholder="TCP uses a 3-way handshake: SYN, SYN-ACK, ACK&#10;UDP has no connection setup&#10;…"></textarea>
+      <textarea id="recallText" rows="9" aria-label="Your points, one per line" placeholder="One point per line, for example:&#10;The main idea was …&#10;A definition or formula …"></textarea>
       <div class="row end">
         <span class="muted" id="recallCount">0 points</span>
         <button class="primary" id="recallDone">Done</button>
@@ -254,7 +251,7 @@
       <p class="eyebrow">Reflection</p>
       <h2>How did it go?</h2>
       <div id="summary" class="summary"></div>
-      <div class="field">
+      <div class="field" id="goalField">
         <span class="lbl">Did you reach your goal?</span>
         <div class="chips" data-name="goalMet" role="group" aria-label="Did you reach your goal?">
           <button type="button" data-v="yes">Yes</button>
@@ -378,7 +375,7 @@
     <div id="beds" class="beds"></div>
     <div class="row center gardenFoot">
       <button class="ghost" id="exportBtn">Export backup</button>
-      <label class="ghost fileBtn">Import backup<input type="file" id="importFile" accept=".json" hidden /></label>
+      <label class="ghost fileBtn">Import backup<input type="file" id="importFile" accept=".json" class="sr-only" /></label>
     </div>
     <div class="row center gardenFoot hidden" id="restoreRow">
       <select id="restoreSel" class="ghost" aria-label="Automatic backup to restore"></select>
@@ -412,11 +409,11 @@
       <div class="muPlayer">
         <div class="muNowBox"><b id="muNow">Nothing playing</b><small id="muNowSub" class="muted"></small></div>
         <div class="muCtl">
-          <button type="button" class="icoBtn" id="muShuffle" aria-label="Shuffle" title="Shuffle">🔀</button>
-          <button type="button" class="icoBtn" id="muPrev" aria-label="Previous track" title="Previous">⏮</button>
+          <button type="button" class="icoBtn" id="muShuffle" aria-label="Shuffle" title="Shuffle" data-ico="shuffle"></button>
+          <button type="button" class="icoBtn" id="muPrev" aria-label="Previous track" title="Previous" data-ico="prev"></button>
           <button type="button" class="icoBtn pauseBtn" id="muToggle" data-ico="play" data-label="Play music (P)"></button>
-          <button type="button" class="icoBtn" id="muNext" aria-label="Next track" title="Next">⏭</button>
-          <button type="button" class="icoBtn" id="muLoop" aria-label="Loop: all" title="Loop: all">🔁</button>
+          <button type="button" class="icoBtn" id="muNext" aria-label="Next track" title="Next" data-ico="next"></button>
+          <button type="button" class="icoBtn" id="muLoop" aria-label="Loop: all" title="Loop: all" data-ico="loop"></button>
         </div>
         <label class="muVol">Volume <input type="range" id="muVol" min="0" max="1" step="0.01" /></label>
       </div>
@@ -426,7 +423,6 @@
       </div>
       <div class="muFoot">
         <span class="small muted" id="muStore"></span>
-        <meter id="muMeter" min="0" max="1" value="0" aria-label="Browser storage used"></meter>
         <button type="button" class="ghost" id="muClear">Clear all saved</button>
         <button type="button" class="ghost" id="muCredits">Credits</button>
       </div>

@@ -96,6 +96,7 @@ export function focusClockText() {
 }
 export const clockText = () => (S.meeting ? offClockText() : focusClockText());
 export const offLabel = () => (S.offKind === 'lunch' ? '🍴 Away' : '📞 Meeting');
+export const phaseLabel = () => (S.phase === 'break' ? 'Break' : S.meeting ? offLabel() : S.mode === 'pomodoro' ? 'Focus' : S.kind === 'work' && S.mode === 'open' ? 'Open timer' : 'Flow');
 // A new focus stretch begins (after a break or time away): the break-suggestion ladder starts again at 60 min.
 export function resetStretch() { S.sinceSuggest = 0; S.suggestAt = 3600; S.suggestN = 0; S.stretchNotified = false; }
 

@@ -31,7 +31,7 @@ const STEPS = [
   { id: 'camera', phase: 'home', sel: () => (work() ? '#setupWork .camChoice' : '#setup .camChoice'), action: 'click', on: '.chips button', title: 'Camera is optional', text: () => `Focus check uses the webcam on this device only. Timer only never opens it. ${tap()} your choice.` },
   { id: 'options', phase: 'home', sel: () => (work() ? '#optWork summary' : '#optStudy summary'), action: 'click', title: 'Options', text: () => `Timer style, detection and performance live here. ${tap()} it.`, enter: () => openOptions(false) },
   { id: 'start', phase: 'home', sel: () => (work() ? '#startWork' : '#startStudy'), action: 'click', title: () => `${tap()} Start`, text: () => 'Begins a demo session, fast-forwarded: one second is about a minute.', enter: () => openOptions(false), prep: () => fill(work() ? '#wIntent' : '#topic', 'Practice run') },
-  { id: 'status', phase: 'session', sel: () => '#status', title: 'Status', text: () => 'Shows what Focus Flower sees: focused, away, on a break, or timer only.' },
+  { id: 'status', phase: 'session', sel: () => ($('#prep:not(.hidden)') ? '#prep' : '#status'), title: 'Status', text: () => 'Shows what Focus Flower sees: focused, away, on a break, or timer only.' },
   { id: 'flower', phase: 'session', rect: flowerRect, title: 'Your flower grows', text: () => 'It grows while you focus and greys out, then waits, when you drift.' },
   { id: 'pause', phase: 'session', sel: () => '#pauseBtn', action: 'click', title: () => `${tap()} Pause`, text: () => 'Space does the same. The clock holds still.' },
   { id: 'tools', phase: 'session', sel: () => '#hud .controls', title: 'Session tools', text: () => 'Break (B) · Away (L) · Camera (K) · Noise · Music (P) · Pop-out widget (W, Chrome / Edge). Work mode adds Meeting (M) and Interruption (I).', enter: () => { if (S.paused) $('#pauseBtn').click(); } },
@@ -39,7 +39,7 @@ const STEPS = [
   { id: 'recall', phase: 'write', sel: () => (work() ? '#wrapDone' : '#recallText'), title: () => (work() ? 'What got done?' : 'What do you remember?'), text: () => 'Write a line or two, then Next. Every line becomes a petal.', enter: () => setTimeout(() => $(work() ? '#wrapDone' : '#recallText').focus(), 80), leave: () => fill(work() ? '#wrapDone' : '#recallText', 'My first point\nMy second point') },
   { id: 'done', phase: 'write2', sel: () => (work() ? '#wrapSave' : '#recallDone'), action: 'click', title: () => (work() ? 'Save the log' : `${tap()} Done`), text: () => 'Turns your lines into petals.' },
   { id: 'plant', phase: 'plant', sel: () => '#saveBtn', action: 'click', skip: work, title: 'Plant it', text: () => 'A quick reflection, then your flower is planted.' },
-  { id: 'bloom', phase: 'bloom', sel: () => '#bloom .bloomText', title: 'Petals', text: () => 'Your points bloom around the flower. You can save it as an image.' },
+  { id: 'bloom', phase: 'bloom', sel: () => '#bloom .bloomText', beside: true, title: 'Petals', text: () => 'Your points bloom around the flower. You can save it as an image.' },
   { id: 'garden', phase: 'garden', sel: () => 'header [data-go=garden]', action: 'click', title: () => `Open the Garden`, text: () => 'Study flowers live here and wilt when it is time to revise.' },
   { id: 'today', phase: 'today', sel: () => 'header [data-go=today]', action: 'click', title: () => 'Open Today', text: () => 'Your timeline, daily goal and standup notes.' },
   { id: 'help', phase: 'help', sel: () => '#helpNav', action: 'click', title: 'Shortcuts', text: () => `${tap()} ?  (or press the ? key) to see every shortcut.` },
@@ -79,12 +79,13 @@ function place() {
   ring.classList.toggle('block', !step().action && step().id !== 'field' && step().id !== 'recall');   // look, don't touch
   const cw = card.offsetWidth, ch = card.offsetHeight, m = 12, clampX = (x) => Math.max(m, Math.min(W - cw - m, x));
   let x = clampX((x0 + x1) / 2 - cw / 2), y;
-  if (y1 + m + ch <= H - m) y = y1 + m;
+  if (step().beside && x1 + m + cw <= W - m) { x = x1 + m; y = y0; }      // keep what is being described visible
+  else if (y1 + m + ch <= H - m) y = y1 + m;
   else if (y0 - m - ch >= m) y = y0 - m - ch;
   else if (x1 + m + cw <= W - m) { x = x1 + m; y = Math.max(m, Math.min(H - ch - m, y0)); }
   else if (x0 - m - cw >= m) { x = x0 - m - cw; y = Math.max(m, Math.min(H - ch - m, y0)); }
   else y = (y0 + y1) / 2 > H / 2 ? m : H - ch - m;          // no room beside it: the far edge of the screen
-  Object.assign(card.style, { left: x + 'px', top: y + 'px' });
+  Object.assign(card.style, { left: x + 'px', top: Math.max(m, Math.min(H - ch - m, y)) + 'px' });   // never off screen
 }
 
 function show() {

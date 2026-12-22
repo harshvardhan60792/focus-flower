@@ -1,6 +1,6 @@
 // Work mode extras: session tasks and the wrap-up screen.
 import { chime } from '../audio.js';
-import { Flower } from '../flower.js';
+import { BLOOM_MIN, Flower } from '../flower.js';
 import { addSession, clearLive } from '../store.js';
 import { coverageNote, hhmm, reconcileText } from '../worklog.js';
 import { setIdleChrome } from './chrome.js';
@@ -90,7 +90,7 @@ $('#wrapSave').onclick = () => {
     interruptions: S.interruptions.map((x) => ({ at: x.at, reason: x.reason })),
     notes: points.join('\n'), nextStep: $('#wrapNext').value.trim(),
     points, goalMet: '', nextTime: '',
-    palette: S.palette, seed: S.seed, growth: Math.max(0.55, growthNow()), stage: 0, lastReview: null, reviews: [],
+    palette: S.palette, seed: S.seed, growth: Math.max(BLOOM_MIN, growthNow()), stage: 0, lastReview: null, reviews: [],
   };
   addSession(session);
   S.finishing = false; clearLive();

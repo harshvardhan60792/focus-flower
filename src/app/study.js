@@ -1,5 +1,5 @@
 // Study flow: recall (brain dump), reflection, bloom, revision compare.
-import { Flower } from '../flower.js';
+import { BLOOM_MIN, Flower } from '../flower.js';
 import { INTERVALS, addSession, clearLive, updateSession, wiltOf } from '../store.js';
 import { setFavicon, setIdleChrome } from './chrome.js';
 import { showScreen } from './nav.js';
@@ -54,7 +54,6 @@ $('#recallDone').onclick = () => {
 
 // ---------- REFLECT ----------
 export const goalChips = chipGroup('goalMet', 'partly');
-const sessionTimesNow = () => trackingFields().times;
 export function showReflect() {
   setIdleChrome();
   showScreen('reflect');
@@ -68,7 +67,9 @@ export function showReflect() {
     lookingAway: 'Your mind wandered. Write the very next small step on paper before each block.',
     sleepy: 'You got sleepy. Try studying earlier, sit upright with good light, and take Flowtime breaks when tired.',
   };
-  const cov = coverageOf({ camSec: S.camSec, trackedSec: S.trackedSec }), poor = cov != null && cov < POOR_COVERAGE, covNote = coverageNote({ camSec: S.camSec, trackedSec: S.trackedSec });
+  const tracked = trackingFields(), cov = coverageOf(tracked), poor = cov != null && cov < POOR_COVERAGE, recon = reconcileText(tracked.times);
+  const covNote = poor ? '' : coverageNote(tracked);              // when poor, the tip below says it
+  $('#goalField').classList.toggle('hidden', !S.goal);
   let tip = 'Strong session! Keep the same setup next time.';
   if (worst && worst[1] > 30) tip = TIP[worst[0]];
   else if (S.fatiguePeak > 0.55) tip = 'You got tired near the end. Try a shorter block or study at a fresher time of day.';
@@ -80,7 +81,7 @@ export function showReflect() {
     <div><b>${S.points.length}</b><span>points recalled</span></div>
     <div><b>${S.events.length}</b><span>distractions${S.events.length ? ': ' + Object.entries(counts).map(([k, v]) => `${label[k]} ×${v}`).join(', ') : ''}</span></div>
     ${covNote ? `<div class="cov">📷 ${covNote}</div>` : ''}
-    ${reconcileText(sessionTimesNow()) ? `<div class="recon">⏱ ${esc(reconcileText(sessionTimesNow()))}</div>` : ''}
+    ${recon ? `<div class="recon">⏱ ${esc(recon)}</div>` : ''}
     <div class="tip">💡 ${tip}</div>`;
   $('#nextTime').value = '';
   S.score = score;
@@ -92,7 +93,7 @@ $('#saveBtn').onclick = () => {
     focused: Math.round(S.focused), total: Math.round(S.total), away: Math.round(S.lunchSec || 0), score: S.score, gaps: S.gaps || [],
     distractions: Object.fromEntries(Object.entries(S.dist).map(([k, v]) => [k, Math.round(v)])),
     events: S.events.length, fatiguePeak: +S.fatiguePeak.toFixed(2), ...trackingFields(),
-    points: S.points, goalMet: goalChips.get(), nextTime: $('#nextTime').value.trim(),
+    points: S.points, goalMet: S.goal ? goalChips.get() : '', nextTime: $('#nextTime').value.trim(),
     palette: S.palette, seed: scene.flower.seed, growth: clamp(S.focused / S.target), stage: 0, lastReview: null, reviews: [],
   };
   addSession(session);
@@ -117,7 +118,7 @@ export function showBloom(s, kind) {
   setIdleChrome();
   showScreen('bloom');
   setAccent(s.palette);
-  const g = Math.max(0.55, s.growth);
+  const g = Math.max(BLOOM_MIN, s.growth);
   shareState.session = s;
   Object.assign(scene, { flower: flowerFor(s), growth: Math.min(scene.growth, g), targetGrowth: g, health: 1, bloom: 0, wilt: kind === 'revive' ? scene.wilt : 0, targetWilt: 0, cx: () => view.W / 2, baseY: () => scene.baseYv, scale: 0.95, dim: 1 });
   const next = INTERVALS[Math.min(s.stage, INTERVALS.length - 1)];
@@ -149,7 +150,7 @@ export function showBloom(s, kind) {
 // ---------- REVISE (spaced retrieval) ----------
 export function startRevise(s) {
   setAccent(s.palette);
-  Object.assign(scene, { flower: flowerFor(s), growth: Math.max(0.55, s.growth), health: 1, bloom: 0, wilt: wiltOf(s), targetWilt: wiltOf(s), cx: () => view.W / 2, baseY: () => view.H * 1.25, scale: 0.9, dim: 0.35 });
+  Object.assign(scene, { flower: flowerFor(s), growth: Math.max(BLOOM_MIN, s.growth), health: 1, bloom: 0, wilt: wiltOf(s), targetWilt: wiltOf(s), cx: () => view.W / 2, baseY: () => view.H * 1.25, scale: 0.9, dim: 0.35 });
   placeAside(0.7);
   showScreen('recall');
   startRecall({

@@ -8,7 +8,7 @@ import { showResumeCard, startSession, startWorkSession } from './session.js';
 import { HOME_WORDS, scene, settings, view } from './state.js';
 import { $, $$, DAY, chipGroup, esc, isMobile, setAccent } from './ui.js';
 // Camera choice (Study + Work): "Focus check (camera)" or "Timer only", remembered per mode.
-const CAM_HINT = { cam: 'Notices when you leave or pick up your phone. Processed on this device only.', timer: 'No camera. Focus time is counted on trust.' };
+const CAM_HINT = { cam: 'Notices when you leave or pick up your phone. Your video never leaves this device and is never recorded.', timer: 'No camera. Focus time is counted on trust.' };
 function camSync() {
   const sc = camChips.get(), wc = wCamChips.get();
   $('#camHint').textContent = CAM_HINT[sc]; $('#wcamHint').textContent = CAM_HINT[wc];
@@ -28,12 +28,13 @@ export function updateModeHint(v = modeChips.get()) {
     ? 'Fixed blocks with short breaks. Good for revision and when it\'s hard to start.'
     : 'Study until your focus or energy drops, then rest for about a fifth of that time. Good for coding and deep work. The webcam tells you when you look tired.';
 }
+const homeFlowers = {};
+const homeFlower = (mode) => (homeFlowers[mode] ||= new Flower({ seed: 7, palette: 0, words: HOME_WORDS[mode], petals: 7, density: 0.7 }));
 export function showHome() {
   setAccent(0);
   applyAppMode();
   Object.assign(scene, {
-    flower: scene.homeFlower || (scene.homeFlower = new Flower({ seed: 7, palette: 0, words: HOME_WORDS.study, petals: 7, density: 0.7 })),
-    growth: 1, health: 1, bloom: 1, wilt: 0, targetWilt: 0, cx: () => (view.W > 860 ? view.W * 0.3 : view.W / 2), baseY: () => view.H * 1.02, scale: isMobile() ? 0.6 : 0.78, dim: isMobile() ? 0.4 : 0.75,
+    growth: 1, health: 1, bloom: 1, wilt: 0, targetWilt: 0, cx: () => (view.W > 860 ? view.W * 0.3 : view.W / 2), baseY: () => view.H * 1.02, scale: isMobile() ? 0.6 : view.H && view.H < 800 ? 0.64 : 0.78, dim: isMobile() ? 0.4 : 0.75,   // short laptop screens: keep clear of the text
   });
   const topics = [...new Set(studySessions().map((s) => s.topic))];
   $('#topics').innerHTML = topics.map((t) => `<option value="${esc(t)}">`).join('');
@@ -43,10 +44,6 @@ export function showHome() {
   syncShared();
   if (!$('#topic').value) $('#topic').value = settings.lastTopic || '';
   if (!$('#goal').value) $('#goal').value = settings.lastGoal || '';
-  const q = $('#quickStudy');
-  q.classList.toggle('hidden', !settings.lastTopic);
-  q.textContent = `↻ Start again: ${settings.lastTopic}`;
-  q.setAttribute('aria-label', `Start again: ${settings.lastTopic}`);
   updateModeHint();
   updateSummaries();
   updateDueBadge();
@@ -78,14 +75,6 @@ $('#setup').addEventListener('submit', (e) => {
   saveSettings(settings);
   startSession(topic, goal);
 });
-// One click: same topic, goal and settings as last time
-$('#quickStudy').onclick = () => {
-  if (!settings.lastTopic) return;
-  $('#topic').value = settings.lastTopic; $('#goal').value = settings.lastGoal || '';
-  $('#setup').requestSubmit();
-};
-
-
 // ----- Study | Work switch + Work setup -----
 export const isWork = () => settings.appMode === 'work';
 $('#modeSwitch').addEventListener('click', (e) => {
@@ -130,11 +119,10 @@ function syncShared() {
 }
 
 // "Options" shows a one-line summary of what is currently chosen, so the form stays short.
-const TYPE_LABEL = { screen: 'screen', paper: 'paper', lecture: 'lecture', coding: 'coding' };
 export function updateSummaries() {
   const n = (id, d) => +$(id).value || d;
   const pomo = (f, b, r) => `Pomodoro ${n(f, 25)}/${n(b, 5)} ×${n(r, 2)}`;
-  const study = [modeChips.get() === 'pomodoro' ? pomo('#focusMin', '#breakMin', '#rounds') : 'Flowtime', TYPE_LABEL[typeChips.get()], camChips.get() === 'cam' ? 'webcam on' : 'webcam off'];
+  const study = [modeChips.get() === 'pomodoro' ? pomo('#focusMin', '#breakMin', '#rounds') : 'Flowtime', typeChips.get(), camChips.get() === 'cam' ? 'webcam on' : 'webcam off'];
   $('#optSumStudy').textContent = study.join(' · ');
   const wm = wModeChips.get();
   const work = [wm === 'pomodoro' ? pomo('#wFocusMin', '#wBreakMin', '#wRounds') : wm === 'open' ? 'Open timer' : 'Flowtime', wCamChips.get() === 'cam' ? 'webcam on' : 'webcam off'];
@@ -148,10 +136,15 @@ for (const [form, read] of [['#setup', () => readStudy()], ['#setupWork', () => 
   f.addEventListener('change', () => { read(); syncShared(); saveSettings(settings); updateSummaries(); });
 }
 // remember whether Options is open
-for (const id of ['#optStudy', '#optWork']) {
-  const d = $(id);
-  d.open = localStorage.getItem('ff.optOpen') === '1';
-  d.addEventListener('toggle', () => { localStorage.setItem('ff.optOpen', d.open ? '1' : '0'); $$('details.opts').forEach((o) => { o.open = d.open; }); });
+let optOpen = localStorage.getItem('ff.optOpen') === '1';
+for (const d of $$('details.opts')) {
+  d.open = optOpen;
+  d.addEventListener('toggle', () => {
+    if (d.open === optOpen) return;                          // the echo from syncing the other panel
+    optOpen = d.open;
+    localStorage.setItem('ff.optOpen', optOpen ? '1' : '0');
+    $$('details.opts').forEach((o) => { o.open = optOpen; });
+  });
 }
 
 // Key N: jump to a new session with your last intent prefilled and ready to edit
@@ -172,7 +165,7 @@ export function applyAppMode() {
     ? 'A background-friendly work timer. It only notices when you leave your desk, steps aside for meetings, logs interruptions, and turns what you finished into a flower.'
     : 'A study timer that notices when you drift, suggests breaks when you\'re tired, and turns the points you recall into petals.';
   document.body.dataset.mode = work ? 'work' : 'study';
-  if (scene.homeFlower) scene.homeFlower.words = HOME_WORDS[work ? 'work' : 'study'];
+  scene.flower = homeFlower(work ? 'work' : 'study');
   if (work) showWorkSetup(); else syncShared();
 }
 
@@ -210,10 +203,6 @@ export function showWorkSetup() {
   $('#wEye').checked = w.eyeBreak; $('#wSound').checked = w.nudgeSound; $('#wAway').value = w.awaySec; $('#wShowMirror').checked = settings.showMirror;
   syncShared();
   if (!$('#wIntent').value) $('#wIntent').value = w.lastIntent || '';
-  const qw = $('#quickWork');
-  qw.classList.toggle('hidden', !w.lastIntent);
-  qw.textContent = `↻ Start again: ${w.lastIntent}`;
-  qw.setAttribute('aria-label', `Start again: ${w.lastIntent}`);
   $('#wIntents').innerHTML = [...new Set(workSessions().map((s) => s.topic))].map((t) => `<option value="${esc(t)}">`).join('');
   if (w.tomorrow?.text) { addWTask(w.tomorrow.text); delete w.tomorrow; saveSettings(settings); }   // "Tomorrow's first task" from the end-of-day review
   renderWTasks();
@@ -248,9 +237,3 @@ $('#setupWork').addEventListener('submit', (e) => {
   saveSettings(settings);
   startWorkSession(intent, wTasks.splice(0));
 });
-$('#quickWork').onclick = () => {
-  const w = settings.work; if (!w.lastIntent) return;
-  $('#wIntent').value = w.lastIntent;
-  $('#setupWork').requestSubmit();
-};
-

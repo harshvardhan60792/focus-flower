@@ -1,6 +1,6 @@
 // The live session engine: start / resume / stop, the ticker, tick() and its helpers, accounting, HUD refresh, autosave.
 import { chime } from '../audio.js';
-import { noise, noiseOn, sessionOver, setBreak } from '../music/player.js';
+import { noise, noiseName, noiseOn, sessionOver, setBreak } from '../music/player.js';
 import { FocusDetector } from '../detector.js';
 import { Flower, PALETTES } from '../flower.js';
 import { clearLive, isSandbox, loadLive, loadSessions, saveLive, saveSettings } from '../store.js';
@@ -8,7 +8,7 @@ import { endBreak, endEyeBreak, showBreakOverlay, showEyeOverlay, startBreak, st
 import { notify, setIdleChrome, showCards, updateChrome } from './chrome.js';
 import { registerGap, showGapCard } from './gap.js';
 import { go, showScreen } from './nav.js';
-import { A, DISTRACTED, GOOD, NEUTRAL, NUDGES, S, STATUS_TEXT, UNTRACKED, camSettled, clockText, closeEvent, currentTask, detectGap, distTotal, fitSessionScene, focusClockText, freeze, growthNow, hudH, isWorkS, offLabel, resetStretch, scene, scoreNow, settings, statusKey, statusLabel, tasksDone, view } from './state.js';
+import { A, DISTRACTED, GOOD, NEUTRAL, NUDGES, S, STATUS_TEXT, UNTRACKED, camSettled, clockText, closeEvent, currentTask, detectGap, distTotal, fitSessionScene, focusClockText, freeze, growthNow, hudH, isWorkS, phaseLabel, resetStretch, scene, scoreNow, settings, statusKey, statusLabel, tasksDone, view } from './state.js';
 import { Q } from './quality.js';
 import { placeAside, showReflect, startRecall } from './study.js';
 import { $, $$, announce, anyModalOpen, clamp, closeOverlay, esc, fmt, hideNudge, initIcons, mins, setAccent, setIcon, setText, showNudge, toast } from './ui.js';
@@ -19,7 +19,7 @@ export const video = $('#cam');
 initIcons();
 // The flower is sized from the space the HUD leaves, so refit whenever the HUD or the window changes size.
 const hudEl = $('#hud');
-const refit = () => { hudH.v = hudEl.offsetHeight || hudH.v; if (S.active && A.screen === 'session') fitSessionScene(); };
+const refit = () => { hudH.v = hudEl.offsetHeight || hudH.v; document.body.style.setProperty('--hud-h', hudH.v + 'px'); if (S.active && A.screen === 'session') fitSessionScene(); };
 if (typeof ResizeObserver === 'function') new ResizeObserver(refit).observe(hudEl);
 addEventListener('resize', refit);
 // "Show camera mirror" (a setting, off by default): the ASCII mirror is only drawn while it is visible.
@@ -31,7 +31,7 @@ export function setCamIcon() {
 }
 export function setBreakIcon() { setIcon($('#breakBtn'), 'brk', S.mode === 'pomodoro' ? 'Break now (B)' : 'Take a break (B)'); }
 export function setPauseIcon() { setIcon($('#pauseBtn'), S.paused ? 'play' : 'pause', S.paused ? 'Resume (Space)' : 'Pause (Space)'); $('#pauseBtn').classList.toggle('on', !!S.paused); }
-export function setNoiseIcon() { setIcon($('#noiseBtn'), 'noise', noiseOn ? 'Noise: on' : 'Pink noise'); $('#noiseBtn').classList.toggle('on', noiseOn); }
+export function setNoiseIcon() { setIcon($('#noiseBtn'), 'noise', `${noiseName()}: ${noiseOn ? 'on' : 'off'}`); $('#noiseBtn').classList.toggle('on', noiseOn); }
 export function setMeetIcon() {
   const on = S.meeting && S.offKind === 'meeting';
   setIcon($('#meetBtn'), 'meet', on ? 'End meeting (M)' : 'Meeting mode (M)'); $('#meetBtn').classList.toggle('on', on);
@@ -100,7 +100,7 @@ export async function startWorkSession(intent, tasks) {
 // Tutorial demo: fast-forwarded (1 s is about 1 min), no break offers, sounds or alerts. The sandbox keeps it out of storage.
 const DEMO_SPEED = 60;
 function makeDemo(mode) {
-  Object.assign(S, { demo: true, mode, phaseEnd: null, target: 900, sound: false, eye: false, tiredOffered: true, suggestAt: Infinity });
+  Object.assign(S, { demo: true, camAtStart: false, mode, phaseEnd: null, target: 900, sound: false, eye: false, tiredOffered: true, suggestAt: Infinity });
 }
 function fastForward(dtMs) {
   if (!S.demo || S.phase !== 'focus' || S.focused > 1200) return;
@@ -206,7 +206,7 @@ export async function bootSession(resumed) {
 }
 
 // "Preparing camera… 1/3" card with a progress ring while the camera, the face model and calibration come up.
-const PREP_STEPS = ['camera', 'face model', 'calibrating'];
+const PREP_STEPS = ['camera', 'face model', 'look at your screen'];
 let prepStep = 0;
 export function setPrep(step) {
   prepStep = step;
@@ -399,7 +399,7 @@ export async function setCamera(on = !S.cam) {
 }
 $('#camBtn').onclick = () => setCamera();
 $('#breakBtn').onclick = () => startBreak();
-$('#noiseBtn').onclick = () => { noise(!noiseOn, { fromSession: true }); setNoiseIcon(); };
+$('#noiseBtn').onclick = () => noise(!noiseOn, { fromSession: true });
 $('#endBtn').onclick = () => endSession();
 addEventListener('keydown', (e) => {
   if (A.screen !== 'session' || !S.active || anyModalOpen() || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
@@ -412,7 +412,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyI') logInterruption();
   else if (e.code === 'KeyB') startBreak();
   else if (e.code === 'KeyD') { if (!$('#taskBtn').disabled && S.kind === 'work') $('#taskBtn').click(); }
-  else if (e.code === 'KeyC') { settings.showMirror = !settings.showMirror; saveSettings(settings); syncMirror(); toast(settings.showMirror ? 'Camera mirror on' : 'Camera mirror off', 1400); }
+  else if (e.code === 'KeyC') { settings.showMirror = !settings.showMirror; saveSettings(settings); syncMirror(); toast(!settings.showMirror ? 'Camera mirror off' : Q.p.mirror ? 'Camera mirror on' : 'The camera mirror is off at this performance level (Options → Performance).', 2400); }
 });
 
 // ----- the clock -----
@@ -605,7 +605,8 @@ export function account(dt, state) {
     if (state === 'interrupted' && S.camAtStart && !S.camUserOff) { S.camSec = (S.camSec || 0) + dt; S.trackedSec = (S.trackedSec || 0) + dt; }
     return;
   }
-  if (S.camAtStart && !S.camUserOff) {                      // camera coverage (not while you chose Timer only): how much of the session had a real reading
+  const loading = state === 'calibrating' && S.total <= 30;   // the first seconds of model loading don't count against the camera
+  if (S.camAtStart && !S.camUserOff && !loading) {          // camera coverage (not while you chose Timer only): how much of the session had a real reading
     S.camSec = (S.camSec || 0) + dt;
     if (S.cam && !UNTRACKED.has(state)) S.trackedSec = (S.trackedSec || 0) + dt;
   }
@@ -639,14 +640,15 @@ export function refresh() {
   const pomo = S.mode === 'pomodoro';
   const brk = S.phase === 'break';
   const work = S.kind === 'work';
+  const breaksText = `${S.breaks} break${S.breaks === 1 ? '' : 's'}`;
   const p = $('#phase');
-  setText(p, brk ? 'Break' : S.meeting ? offLabel() : (pomo ? 'Focus' : work && S.mode === 'open' ? 'Open' : 'Flow'));
+  setText(p, phaseLabel());
   p.classList.toggle('break', brk);
   p.classList.toggle('off', !!S.meeting);
   setText($('#clock'), clockText());
   setText($('#round'), S.meeting ? `Focus clock paused at ${focusClockText()}` : pomo ? `Round ${Math.min(S.round, S.rounds)} of ${S.rounds}`
-    : work ? `${mins(S.meetingSec)} in meetings · ${S.breaks} breaks`
-      : `Break suggested when you tire · ${S.breaks} breaks`);
+    : work ? `${S.meetingSec ? `${mins(S.meetingSec)} in meetings · ` : ''}${breaksText}`
+      : `${S.cam ? 'Break suggested when you tire' : 'Break suggested after 90 min'} · ${breaksText}`);
   setText($('#focusedTxt'), mins(S.focused));
   if (work) {
     setText($('#scoreTxt'), S.interruptions.length);
@@ -696,7 +698,7 @@ export function endSession() {
   showScreen('recall');
   placeAside();
   startRecall({
-    eyebrow: 'Brain dump',
+    eyebrow: 'Recall',
     title: `What do you remember about ${S.topic}?`,
     sub: 'Close your notes. Write every point you can recall, one per line. Each point becomes a petal. Testing yourself like this is the most effective way to make it stick.',
     onDone: (pts) => { S.points = pts; showReflect(); },

@@ -3,8 +3,8 @@ import { isSandbox, loadReviews, saveReview, saveSettings, studySessions, workSe
 import { dateLabel, dayReview, dur, isoDate, standup } from '../worklog.js';
 import { notify } from './chrome.js';
 import { go } from './nav.js';
-import { settings } from './state.js';
-import { copyText } from './today.js';
+import { A, settings } from './state.js';
+import { copyText, showToday } from './today.js';
 import { $, $$, closeModal, esc, openModal, toast } from './ui.js';
 
 const sheet = $('#eod');
@@ -41,6 +41,7 @@ $('#eodSave').onclick = () => {
   if (tomorrow) settings.work.tomorrow = { text: tomorrow, day: isoDate(Date.now()) }; else delete settings.work.tomorrow;
   saveSettings(settings);
   closeModal(sheet);
+  if (A.screen === 'today') showToday();                   // the button now reads "Review saved"
   toast(tomorrow ? 'Saved. Tomorrow\'s first task is waiting in Work.' : 'Review saved');
 };
 $('#eodClose').onclick = () => closeModal(sheet);

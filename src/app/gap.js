@@ -24,7 +24,7 @@ export function showGapCard() {
   el.innerHTML = `<b>You were away ${dur(g.ms / 1000)}</b>
     <span>That time isn't counted unless you choose. What was it?</span>
     <div class="row"><button type="button" class="ghost" data-gap="break">Count as break</button>
-    <button type="button" class="ghost on" data-gap="discard">Discard (remove from session)</button>
+    <button type="button" class="ghost on" data-gap="discard">Discard</button>
     <button type="button" class="ghost" data-gap="focus">Keep as focused</button></div>`;
   el.classList.remove('hidden');
   announce(`You were away ${dur(g.ms / 1000)}. Choose count as break, discard, or keep as focused.`);

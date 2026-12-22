@@ -11,7 +11,7 @@ const GROUPS = [
   ['In a session', [['Space', 'Pause / resume'], ['B', 'Take a break'], ['L', 'Away / lunch'], ['W', 'Pop-out widget'], ['C', 'Show / hide camera mirror'], ['K', 'Camera on / off (Timer only)']]],
   ['Work sessions', [['M', 'Meeting mode'], ['I', 'Log an interruption'], ['D', 'Mark current task done']]],
 ];
-$('#keyGrid').innerHTML = GROUPS.map(([h, rows]) => `<h4>${h}</h4><dl>${rows.map(([k, d]) => `<dt><kbd>${k}</kbd></dt><dd>${d}</dd>`).join('')}</dl>`).join('');
+$('#keyGrid').innerHTML = GROUPS.map(([h, rows]) => `<section><h4>${h}</h4><dl>${rows.map(([k, d]) => `<dt><kbd>${k}</kbd></dt><dd>${d}</dd>`).join('')}</dl></section>`).join('');
 const sheet = $('#keysSheet');
 export const openKeys = () => openModal(sheet, '#keysClose');
 $('#keysClose').onclick = () => closeModal(sheet);

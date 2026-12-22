@@ -12,6 +12,7 @@ import { $$, clearToast } from './ui.js';
 // Show one .screen section and remember which one (the draw loop and key handlers read A.screen).
 export function showScreen(name) {
   A.screen = name;
+  document.body.dataset.screen = name;
   clearToast();                                            // a toast never follows you to another screen
   if (name !== 'recall') stopRecallTimer();
   $$('.screen').forEach((el) => el.classList.toggle('hidden', el.id !== name));

@@ -154,7 +154,7 @@ export function reconcileText(t) {
   if (!t || !(t.wall > 0)) return '';
   const rows = [['focused', t.focused], ['distracted / unclear', t.offTask], ['meetings', t.meeting], ['away', t.away], ['breaks', t.breaks], ['not counted', t.notCounted]];
   const used = rows.filter(([, v]) => v > 0);
-  return used.length ? `${used.map(([k, v], i) => `${i ? '+ ' : ''}${k} ${dur(v)}`).join(' ')} = ${dur(t.wall)} on the clock` : '';
+  return used.length > 1 ? `${used.map(([k, v], i) => `${i ? '+ ' : ''}${k} ${dur(v)}`).join(' ')} = ${dur(t.wall)} on the clock` : '';
 }
 // Reconciliation of a saved session (null for sessions saved before round 7).
 export const reconcileOf = (s) => (s && s.times ? reconcileText(s.times) : '');

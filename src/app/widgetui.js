@@ -4,7 +4,7 @@ import { openWidget, widgetSupported } from '../widget.js';
 import { endBreak, startBreak } from './breaks.js';
 import { notify } from './chrome.js';
 import { endSession, logInterruption, persist, setAway, setCamera, setMeeting, togglePause } from './session.js';
-import { A, GOOD, NEUTRAL, S, clockText, currentTask, focusClockText, growthNow, offLabel, scoreNow, seedGrowth, statusKey, statusLabel, tasksDone } from './state.js';
+import { A, GOOD, NEUTRAL, S, clockText, currentTask, focusClockText, growthNow, phaseLabel, scoreNow, seedGrowth, statusKey, statusLabel, tasksDone } from './state.js';
 import { goalSec, todayFocused } from './today.js';
 import { $, REDUCED, clamp, setIcon, toast } from './ui.js';
 import { completeTask } from './work.js';
@@ -30,7 +30,7 @@ export function widgetModel() {
     work: work ? { task: t ? t.text : S.tasks.length ? 'All tasks done 🎉' : 'No task set', canDone: !!t, done: tasksDone(), total: S.tasks.length, ints: S.interruptions.length, meeting: !!S.meeting && S.offKind === 'meeting' } : null,
     away: !!S.meeting && S.offKind === 'lunch', offBusy: !!S.meeting, reduced: REDUCED,
     goal: { done: todayFocused(), target: goalSec() },
-    phaseLabel: brk ? 'Break' : S.meeting ? offLabel() : (S.mode === 'pomodoro' ? 'Focus' : work && S.mode === 'open' ? 'Open' : 'Flow'), isBreak: brk,
+    phaseLabel: phaseLabel(), isBreak: brk,
     music: { playing: playing(), title: playing() ? current()?.title || '' : '' },
     cam: !!S.cam, clock: clockText(), state: k, statusText: statusLabel(k), paused: S.paused,
     note: S.meeting ? `Focus clock paused at ${focusClockText()}` : '',

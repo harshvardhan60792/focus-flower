@@ -33,7 +33,7 @@ export function showToday() {
   const si = streakInfo(everything, now);
   $('#todayDate').textContent = dateLabel(now);
   $('#todayStats').innerHTML = `
-    <div><b>${dur(t.focused)}</b><span>focused</span></div>
+    <div><b>${dur(t.focused)}</b><span>work focused</span></div>
     <div><b>${dur(t.meeting)}</b><span>meetings</span></div>
     <div><b>${t.tasksDone}</b><span>tasks done</span></div>
     <div><b>${t.interruptions}</b><span>interruptions</span></div>
@@ -65,14 +65,15 @@ export function showToday() {
 
   // 7-day chart with y-axis and goal line
   const days = lastDays(all, 7, now);
-  const maxS = Math.min(24 * 3600, Math.max(3600, wGoal * 1.15, ...days.map((d) => d.focused + d.meeting)));
+  const peak = Math.max(wGoal * 1.15, ...days.map((d) => d.focused + d.meeting));
+  const maxS = Math.min(24, 2 * Math.ceil(peak / 7200)) * 3600;            // even whole hours, so the axis reads 6h / 3h / 0h
   $('#weekAxis').innerHTML = [maxS, maxS / 2, 0].map((v) => `<span>${hoursLabel(v)}</span>`).join('');
   const goalPct = clamp(wGoal / maxS) * 100;
   $('#weekChart').innerHTML = `<i class="goalLine" style="bottom:${goalPct}%" title="Daily goal ${fmtGoalH(settings.goals.work)}"><em>goal ${hoursLabel(wGoal)}</em></i>` + days.map((d, i) => {
     const fh = clamp(d.focused / maxS) * 100, mh = Math.min(100 - fh, clamp(d.meeting / maxS) * 100);
     const label = weekdayShort(d.day);
     return `<div class="bar ${i === 6 ? 'today' : ''}" title="${dateLabel(d.day)}: ${dur(d.focused)} focused, ${dur(d.meeting)} meetings">
-      <div class="stack"><b style="bottom:calc(${fh + mh}% + 3px)">${hoursLabel(d.focused)}</b><i class="f" style="height:${fh}%;min-height:${d.focused > 0 ? 2 : 0}px"></i><i class="m" style="height:${mh}%;min-height:${d.meeting > 0 ? 2 : 0}px"></i></div><span>${label}</span></div>`;
+      <div class="stack">${d.focused ? `<b style="bottom:calc(${fh + mh}% + 3px)">${hoursLabel(d.focused)}</b>` : ''}<i class="f" style="height:${fh}%;min-height:${d.focused > 0 ? 2 : 0}px"></i><i class="m" style="height:${mh}%;min-height:${d.meeting > 0 ? 2 : 0}px"></i></div><span>${label}</span></div>`;
   }).join('');
   $('#weekChart').setAttribute('aria-label', 'Focused hours, last 7 days: ' + days.map((d) => `${weekdayShort(d.day)} ${dur(d.focused)}`).join(', '));
   $('#standupText').value = standup(all, now);

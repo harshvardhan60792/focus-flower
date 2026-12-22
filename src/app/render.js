@@ -94,6 +94,8 @@ function showLegend(words) {
 // ---------- main loop (drawing only; session logic runs in tick()) ----------
 // Only wakes when a redraw is due (a timer, then one animation frame), at the rate of the quality tier; nothing is drawn
 // when the page is hidden, when the pop-out widget is what you are looking at, or on data screens (backdrop only).
+function setWords(on) { if (on !== wordsShown) { wordsShown = on; wbg.style.display = on ? '' : 'none'; } }
+
 let last = performance.now();
 let mirrorAt = 0, drawAt = 0, bgClean = false, timer = 0, raf = 0, drawnKey = '', drawnFlower = null;
 const WORDS_MS = [125, 125, 170, 250, 500];                   // how often the word labels are redrawn (per tier)
@@ -130,7 +132,7 @@ function frame(now) {
   if (inSession && A.widget && !document.hasFocus()) { last = now; wake(500); return; }   // the widget is the view
   const animating = scene.dim > 0.01 || A.screen === 'garden';
   if (!animating) {                                           // Today / compare / hidden flower: draw the backdrop once
-    if (!bgClean) { ctx.clearRect(0, 0, view.W, view.H); bgClean = true; }
+    if (!bgClean) { ctx.clearRect(0, 0, view.W, view.H); setWords(false); bgClean = true; }
     last = now; wake(NAP); return;
   }
   bgClean = false;
@@ -173,7 +175,7 @@ function draw(now, inSession) {
     applyBox(x0, y0, Math.max(2, x1 - x0), Math.max(2, y1 - y0));
     ctx.clearRect(0, 0, view.W, view.H);                              // (the transform maps window coordinates onto the box)
     const showWords = (A.screen === 'bloom' || A.screen === 'home') && scene.flower.words.length > 0 && scene.bloom > 0;
-    if (showWords !== wordsShown) { wordsShown = showWords; wbg.style.display = showWords ? '' : 'none'; }
+    setWords(showWords);
     const labels = !showWords || !wordsAt || (!Q.p.still && now - wordsAt >= WORDS_MS[Q.tier] - 6) || (A.screen === 'bloom' && scene.bloom < 1);
     if (showWords && labels) { wordsAt = now; wctx.clearRect(0, 0, view.W, view.H); wctx.globalAlpha = scene.dim; }
     ctx.globalAlpha = scene.dim;
@@ -184,7 +186,7 @@ function draw(now, inSession) {
     });
     ctx.globalAlpha = 1;
     if (A.screen === 'bloom') showLegend(scene.flower.hidden);
-  } else ctx.clearRect(0, 0, view.W, view.H);
+  } else { ctx.clearRect(0, 0, view.W, view.H); setWords(false); }
 
   // garden mini flowers
   if (A.screen === 'garden') {

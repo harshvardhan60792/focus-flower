@@ -67,6 +67,7 @@ function rgba(r, g, b, a) {
   return v;
 }
 
+export const BLOOM_MIN = 0.65;                                   // a finished flower is always open enough to carry its words
 export const PALETTES = [
   { name: 'rose',     outer: [255, 92, 138],  inner: [255, 196, 120], stem: [90, 220, 150] },
   { name: 'violet',   outer: [170, 110, 255], inner: [255, 150, 220], stem: [110, 210, 190] },
@@ -350,7 +351,8 @@ export class Flower {
     const placed = [];                                            // [x, y] circle centres already taken
     // keep the labels clear of the stem just under the head
     for (let i = 1; i <= 6; i++) { const s = proj(head.x, head.y * (1 - i * 0.09), 0); placed.push(s[0], s[1], fs * 0.35); }
-    const hz = proj(head.x, head.y, 0)[2];
+    const [hx, hy, hz] = proj(head.x, head.y, 0);
+    placed.push(hx, hy, S * 0.09);                                // nor on the bright centre of the flower
     const jobs = [];
     for (let i = 0; i < nw; i++) {
       const p = nw >= n ? i : Math.round((i * n) / nw) % n;
@@ -369,7 +371,7 @@ export class Flower {
       for (let k = 0; k <= 24; k++) { const q = jb.pt(1 + k * 0.1); pts.push(q); if (k) cum.push(cum[k - 1] + Math.hypot(q[0] - pts[k - 1][0], q[1] - pts[k - 1][1])); }
       const at = (s) => {                                         // point + tangent angle at arc length s
         let k = 1; while (k < cum.length - 1 && cum[k] < s) k++;
-        const a = pts[k - 1], b = pts[k], f = clamp((s - cum[k - 1]) / Math.max(1e-6, cum[k] - cum[k - 1]), 0, 1.6);
+        const a = pts[k - 1], b = pts[k], f = Math.max(0, (s - cum[k - 1]) / Math.max(1e-6, cum[k] - cum[k - 1]));   // past the end: carry straight on
         return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, Math.atan2(b[1] - a[1], b[0] - a[0])];
       };
       const dir = Math.atan2(pts[24][1] - pts[0][1], pts[24][0] - pts[0][0]);

@@ -1,7 +1,7 @@
 import { showRestoreRow } from './backup.js';
 // Garden screen (study flowers, due list).
 import { deleteSession, dueAt, loadSessions, studySessions, wiltOf } from '../store.js';
-import { Flower } from '../flower.js';
+import { BLOOM_MIN, Flower } from '../flower.js';
 import { coverageOf, dateLabel, hhmm, streakInfo } from '../worklog.js';
 import { updateDueBadge } from './setup.js';
 import { A, scene } from './state.js';
@@ -73,11 +73,11 @@ $('#beds').addEventListener('click', (e) => {
 
 export function viewFlower(s) {
   showBloom(s, 'view');
-  scene.growth = Math.max(0.55, s.growth); scene.bloom = 1;
+  scene.growth = Math.max(BLOOM_MIN, s.growth); scene.bloom = 1;
   scene.wilt = scene.targetWilt = wiltOf(s);
   $('#bloomEyebrow').textContent = `${dateLabel(s.date)} · ${hhmm(s.date)}`;
   $('#bloomTitle').textContent = s.topic;
-  $('#bloomSub').innerHTML = `${mins(s.focused)} focused · ${esc(s.score)}% focus score · goal: ${esc(s.goalMet || '-')}` +
+  $('#bloomSub').innerHTML = `${mins(s.focused)} focused · ${esc(s.score)}% focus score ${s.goal && s.goalMet ? ` · goal reached: ${esc(s.goalMet)}` : ''}` +
     (s.nextTime ? `<br>Next time: ${esc(s.nextTime)}` : '') +
     (s.reviews?.length ? `<br>Revised ${s.reviews.length}× · last score ${esc(s.reviews.at(-1).score)}%` : '');
   fitBloom();

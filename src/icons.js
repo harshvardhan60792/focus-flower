@@ -13,5 +13,10 @@ export const ICONS = {
   camoff: '<svg viewBox="0 0 24 24"><rect x="3" y="6.5" width="12.5" height="11" rx="2.5" /><path d="M15.5 11l5-3v8l-5-3M3 3l18 18" /></svg>',
   music: '<svg viewBox="0 0 24 24"><path d="M9 18V5.5l11-2V16M9 18a3 2.6 0 1 1-6 0 3 2.6 0 0 1 6 0zM20 16a3 2.6 0 1 1-6 0 3 2.6 0 0 1 6 0z" /></svg>',
   save: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" /></svg>',
+  prev: '<svg viewBox="0 0 24 24"><path d="M6 5v14M18.5 5.5v13L9 12z" /></svg>',
+  next: '<svg viewBox="0 0 24 24"><path d="M18 5v14M5.5 5.5v13L15 12z" /></svg>',
+  shuffle: '<svg viewBox="0 0 24 24"><path d="M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.8 0 3-1.3 4-3M13.5 10c1-1.700 2.200-3 4-3H21M18 4l3 3-3 3M18 14l3 3-3 3" /></svg>',
+  loop: '<svg viewBox="0 0 24 24"><path d="M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3" /></svg>',
+  loop1: '<svg viewBox="0 0 24 24"><path d="M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3M11 10.500 12.500 9.500v5.500" /></svg>',
   stop: '<svg viewBox="0 0 24 24"><path d="M6 4v17M6 5h11l-2.5 4 2.5 4H6" /></svg>',
 };
