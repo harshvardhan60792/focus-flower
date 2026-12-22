@@ -50,6 +50,12 @@ Built to run in the background all day while you code, write, email and attend m
 - **Today:** timeline, daily totals, 7-day chart, *Copy as Markdown*, *Export CSV*, and a Yesterday / Today / Blockers standup draft. Work flowers live here and never wilt; the Garden is for study only.
 - Yawn detection (both modes) ignores talking/eating: it needs a long open mouth (>2.5 s, or >1.5 s with narrowed eyes) and no rapid open/close.
 
+## Performance
+Options → **Performance**: Auto (default) / High / Balanced / Battery saver (potato). Replaces the old "Low power" switch (it becomes Battery saver).
+Auto picks a level (Ultra, High, Medium, Low, Potato) from cores, memory and a short benchmark, drops it when drawing gets expensive or the page stalls, and raises it again slowly, never above where it started (`src/app/quality.js`).
+Lower levels draw fewer, bigger particles at a lower frame rate and resolution (Potato: a still flower refreshed every couple of seconds), check the camera less often on smaller frames, switch off the mirror, blur and transitions, and at Low / Potato **do not run phone detection**.
+Benchmark against the production build: `npx vite build && npx vite preview --port 5190`, then `npm run perf` (see the top of `tests/perf.cjs`).
+
 ## Data safety
 - Unreadable saved data is never silently overwritten: the raw text is kept as `focusflower.sessions.v1.corrupt.<time>` and you get a toast.
 - Failed saves (e.g. storage full) show a toast. A copy of your sessions is kept automatically once a day (last 3 days): **Garden → Restore from automatic backup**.
@@ -69,6 +75,7 @@ Built to run in the background all day while you code, write, email and attend m
 - `src/detector.js`: webcam focus detection state machine (main thread)
 - `src/vision.worker.js`, `src/vision-shared.js`: face landmarks + phone model in a Web Worker (falls back to the main thread if workers / `createImageBitmap` are missing)
 - `src/flower.js`: the particle flower
+- `src/app/quality.js`: performance levels and the adaptive quality manager
 - `src/store.js`: saving and spaced-repetition schedule
 - `src/audio.js`: pink noise and chimes
 
