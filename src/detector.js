@@ -66,7 +66,10 @@ export class FocusDetector {
     this.camError = null;       // 'busy' | 'ended' when the camera is unusable (e.g. a meeting app has it)
     this.phoneEnabled = true;
     this.onCamLost = null;
-    this.minGap = 220;          // ms between detection runs
+    this.minGap = 220;          // ms between detection runs (when no gapFn is set)
+    this.gapFn = null;          // () => ms, from the quality tier
+    this.frameW = FRAME_W;      // width of the frame handed to the model
+    this.camSize = [640, 480];  // capture size asked from the camera (applies at the next open)
     this.worker = null;         // vision worker (null = main-thread inference)
     this.gen = 0;               // bumped by reset(); results of older frames are dropped
     this.inflight = false;
@@ -105,7 +108,6 @@ export class FocusDetector {
   }
 
   setMinGap(ms) { this.minGap = ms; }
-  setLowPower(on) { this.lowPower = !!on; }
 
   setPhone(on) { this.phoneEnabled = !!on; if (on) this.loadPhone(); }
 
@@ -125,7 +127,7 @@ export class FocusDetector {
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: 640, height: 480, facingMode: 'user' }, audio: false,
+        video: { width: this.camSize[0], height: this.camSize[1], facingMode: 'user', frameRate: { ideal: 15 } }, audio: false,
       });
     } catch (err) {
       // Camera held by another app (Zoom, Meet, ...)
@@ -243,11 +245,13 @@ export class FocusDetector {
     }
     if (!this.ready) return this.snapshot();
     if (this.worker && now - this.resultAt > 6000 && this.state !== 'unknown') this.state = 'unknown';   // worker silent
-    // ~4.5 runs per second normally (less when hidden / low power). On a slow CPU (no GPU delegate) the gap
-    // stretches so detection never uses more than ~10% of one core.
-    const gap = Math.max(this.minGap, Math.min(1000, (this.runMs || 0) / (this.lowPower ? 0.06 : 0.10)));
+    // Up to ~5 runs per second (fewer on weak machines, hidden pages or under load: see quality.js). On a slow CPU (no GPU
+    // delegate) the gap also stretches so detection never uses more than ~10% of one core. Calibration stays brisk.
+    let base = this.gapFn ? this.gapFn() : this.minGap;
+    if (!this.calib.done) base = Math.min(base, 350);
+    const gap = Math.max(base, Math.min(1000, (this.runMs || 0) / 0.10));
     const since = this.worker ? now - this.lastSent : now - this.last;
-    if (since < gap) return this.snapshot();
+    if (since < gap - 40) return this.snapshot();           // the ticker runs at about this period: allow for its jitter
     if (this.worker && this.inflight) {
       if (now - this.lastSent > 8000) { this.inflight = false; }   // lost frame: don't stall forever
       else return this.snapshot();
@@ -287,7 +291,7 @@ export class FocusDetector {
   // The phone model is heavy: every 3 s on a fast machine, stretched so it stays under ~4% of one core (2% low power).
   phoneDue(now) {
     if (!this.phoneEnabled || !this.phoneAvail || this.phoneBusy || !this.metrics.face) return false;
-    const phoneGap = Math.max(this.lowPower ? 6000 : 3000, Math.min(9000, (this.phoneMs || 0) / (this.lowPower ? 0.02 : 0.04)));
+    const phoneGap = Math.max(3000, Math.min(9000, (this.phoneMs || 0) / 0.04));
     return now - (this.phoneAt || 0) > phoneGap;
   }
 
@@ -301,7 +305,7 @@ export class FocusDetector {
   sendFrame(now) {
     const vw = this.video.videoWidth, vh = this.video.videoHeight;
     if (!vw || !vh) return;
-    const rw = Math.min(FRAME_W, vw), rh = Math.round(rw * vh / vw);
+    const rw = Math.min(this.frameW, vw), rh = Math.round(rw * vh / vw);
     const phone = this.phoneDue(now);
     if (phone) { this.phoneBusy = true; this.phoneAt = now; }
     this.inflight = true; this.lastSent = now; this.inflightGen = this.gen;
@@ -322,7 +326,7 @@ export class FocusDetector {
   onResult(packed, took) {
     const now = performance.now();
     this.resultAt = now;
-    const dt = Math.min(1, (now - this.last) / 1000);    // real elapsed time, robust at 5 Hz
+    const dt = Math.min(3, (now - this.last) / 1000);    // real elapsed time, robust from 5 Hz down to <1 Hz
     this.last = now;
     this.runMs = this.runMs ? this.runMs * 0.85 + took * 0.15 : took;
     const w = this.video.videoWidth, h = this.video.videoHeight;
@@ -346,7 +350,7 @@ export class FocusDetector {
       // Calibration: first ~3 s of looking at the screen sets your personal baseline.
       const C = this.calib;
       if (!C.done) {
-        C.n++; C.t += dt; C.ear += e; C.yaw += yaw; C.pitch += pitch;
+        C.n++; C.t += Math.min(dt, 1); C.ear += e; C.yaw += yaw; C.pitch += pitch;
         if (C.t >= 3 && C.n >= 8) {
           C.ear /= C.n; C.yaw /= C.n; C.pitch /= C.n; C.done = true;
         }
@@ -365,9 +369,9 @@ export class FocusDetector {
       if (closed && !this.eyeWasClosed) this.eyeClosedAt = now;
       if (!closed && this.eyeWasClosed && now - this.eyeClosedAt < 400) this.blinks.push(now);
       this.eyeWasClosed = closed;
-      T.closed = closed ? T.closed + dt : 0;
+      T.closed = closed ? T.closed + Math.min(dt, 0.8) : 0;      // a single blink caught at a low rate must not count as sleep
 
-      if (this.yawnGate.update(now, dt, mouth, e / C.ear)) this.yawns.push(now);
+      if (this.yawnGate.update(now, Math.min(dt, 1), mouth, e / C.ear)) this.yawns.push(now);
       m.talking = this.yawnGate.talking;
 
       T.away = 0;

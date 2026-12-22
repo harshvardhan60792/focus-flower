@@ -11,6 +11,7 @@ function rng(seed) {
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const ease = (t) => t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
+const stemX = (u, sway) => 0.05 * Math.sin(u * 3.0 + 0.5) + sway * u * u;
 
 // Respect "reduce motion": no spin, no twinkle.
 export const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -19,13 +20,13 @@ export const reducedMotion = () => typeof matchMedia === 'function' && matchMedi
 // 'lighter' compositing is what makes the particles glow instead of reading as thin square specks.
 const SPR = new Map();
 function sprite(r, g, b) {
-  const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+  const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);     // coarse colours: far fewer sprites to create on the first draw
   let c = SPR.get(key);
   if (c) return c;
   if (SPR.size > 700) SPR.clear();
   c = document.createElement('canvas'); c.width = c.height = 16;
   const x = c.getContext('2d');
-  const R = (r >> 3) << 3, G = (g >> 3) << 3, B = (b >> 3) << 3;
+  const R = (r >> 4) * 17, G = (g >> 4) * 17, B = (b >> 4) * 17;
   const gr = x.createRadialGradient(8, 8, 0, 8, 8, 8);
   gr.addColorStop(0, `rgba(${(R + 255 * 0.5) / 1.5 | 0},${(G + 255 * 0.5) / 1.5 | 0},${(B + 255 * 0.5) / 1.5 | 0},1)`);
   gr.addColorStop(0.3, `rgba(${R},${G},${B},0.8)`);
@@ -80,8 +81,15 @@ export class Flower {
     this.pal = PALETTES[palette % PALETTES.length];
     this.words = words;
     this.nPetals = petals;
-    this.density = density;
+    this.base = this.density = density;
     this.build(density);
+  }
+
+  // Scale the particle count (quality tier); cheap rebuild, only when it actually changes.
+  useQuality(mul) {
+    const d = this.base * mul;
+    if (Math.abs(d - this.density) < 0.001) return;
+    this.density = d; this.build(d);
   }
 
   build(density) {
@@ -138,13 +146,12 @@ export class Flower {
   }
 
   // Stem centre-line point (x, y) at u in 0..1
-  stemPt(u, sway) {
-    const x = 0.05 * Math.sin(u * 3.0 + 0.5) + sway * u * u;
-    return [x, u];
-  }
+  stemPt(u, sway) { return [stemX(u, sway), u]; }
 
   draw(ctx, W, H, t, { growth = 1, health = 1, bloomWords = 0, wilt = 0, scale = 1, cx = W / 2, baseY = H * 0.92, spin = true, twinkle = true,
-    tilt: tiltOpt = 0.42, wordTilt = 0.3, bloom = false, textCtx = null, bounds = null, wordSize = 0, wordSway = true, front = false } = {}) {
+    tilt: tiltOpt = 0.42, wordTilt = 0.3, bloom = false, textCtx = null, bounds = null, wordSize = 0, wordSway = true, front = false, quality = null, labels = true } = {}) {
+    if (quality) this.useQuality(quality.density);
+    const sizeMul = quality?.size || 1, halos = quality ? quality.halo : true;
     const g = clamp(growth);
     const S = Math.min(W, H * 0.9) * 0.85 * scale;
     const droop = (1 - health) * 0.35 + wilt * 0.6;
@@ -202,7 +209,7 @@ export class Flower {
     P.globalAlpha = 1;
 
     // Motes
-    for (const m of this.motes) {
+    if (quality?.motes !== false) for (const m of this.motes) {
       const y = (m.y + t * 0.02 * (0.5 + m.s)) % 1;
       projTo(m.x * 0.7, y * 0.9, m.z * 0.7, PO);
       P.fillStyle = rgba(255, 240, 220, 0.3 * Math.sin(y * Math.PI) * (0.4 + g));
@@ -218,19 +225,17 @@ export class Flower {
       let x, y, z, col, size = 1.6, alpha = 0.55, halo = false;
       if (q.kind === 'stem') {
         size = 1.6 * fine;
-        const [sx, sy] = this.stemPt(q.u, sway);
-        x = sx + Math.cos(q.a) * q.rad; z = Math.sin(q.a) * q.rad; y = sy * stemH;
+        x = stemX(q.u, sway) + Math.cos(q.a) * q.rad; z = Math.sin(q.a) * q.rad; y = q.u * stemH;
         col = stemC; alpha = 0.5 * lerp(0.7, 1, 1 - youngK);
       } else if (q.kind === 'stemf') {
         if (youngK <= 0.02) continue;
         size = 1.0 * fine;
-        const [sx, sy] = this.stemPt(q.u, sway);
-        x = sx + Math.cos(q.a) * q.rad; z = Math.sin(q.a) * q.rad; y = sy * stemH;
+        x = stemX(q.u, sway) + Math.cos(q.a) * q.rad; z = Math.sin(q.a) * q.rad; y = q.u * stemH;
         col = stemC; alpha = 0.32 * youngK;
       } else if (q.kind === 'leaf') {
         const lg = ease(clamp((g - 0.15) / 0.25));
         if (lg <= 0 || q.u > lg) continue;
-        const [sx, sy] = this.stemPt(q.at, sway);
+        const sx = stemX(q.at, sway), sy = q.at;
         const len = 0.2 * lg;
         const a = q.side < 0 ? 0.5 : 0.5 + Math.PI;          // which way the leaf points
         const ox = Math.cos(a), oz = Math.sin(a);              // outward
@@ -243,7 +248,7 @@ export class Flower {
         col = stemC; alpha = Math.abs(q.v) > 0.85 ? 0.6 : 0.35; size = 1.6 * fine;
       } else if (q.kind === 'cot') {
         if (cotG <= 0.01 || q.u > cotG + 0.05) continue;
-        const [sx, sy] = this.stemPt(clamp(0.085 / stemH, 0.1, 0.8), sway);   // attached low on the stem, at a fixed small height
+        const sy = clamp(0.085 / stemH, 0.1, 0.8), sx = stemX(sy, sway);      // attached low on the stem, at a fixed small height
         const len = 0.07 * cotG;
         const a = q.side < 0 ? 0.35 : 0.35 + Math.PI;
         const ox = Math.cos(a), oz = Math.sin(a);
@@ -284,10 +289,10 @@ export class Flower {
       const tw = twinkle ? 0.75 + 0.25 * Math.sin(t * 2 + q.j * 40) : 0.88;
       projTo(x, y, z, PO);
       // additive blending ('lighter') is order-independent, so no depth sort is needed
-      const sz = size * PO[3] * pk * 1.25;
+      const sz = size * PO[3] * pk * 1.25 * sizeMul;
       P.fillStyle = rgba(col[0] | 0, col[1] | 0, col[2] | 0, Math.min(1, alpha * tw * dk));
       P.fillRect(PO[0] - sz / 2, PO[1] - sz / 2, sz, sz);
-      if (halo) {                                            // petal edges and the core get a round soft sprite under them: the glow
+      if (halo && halos) {                                   // petal edges and the core get a round soft sprite under them: the glow
         const hs = sz * 3;
         P.globalAlpha = Math.min(1, alpha * tw * dk * 0.45);
         P.drawImage(sprite(col[0] | 0, col[1] | 0, col[2] | 0), PO[0] - hs / 2, PO[1] - hs / 2, hs, hs);
@@ -323,6 +328,7 @@ export class Flower {
       ctx.setTransform(base);
     } else ctx.restore();
 
+    if (!labels) return;                                   // the words layer is redrawn less often than the particles
     this.hidden = [];
     if (this.words.length) {
       if (wordsOn) this.layoutWords(textCtx || ctx, textCtx ? textCtx.getTransform() : base, { head, LG, droop, proj, S, wk, bounds: bounds || { x0: 6, y0: 6, x1: W - 6, y1: H - 6 }, fs: wordSize || Math.max(11, S * 0.03), col: gc, sat, stemH, sway });

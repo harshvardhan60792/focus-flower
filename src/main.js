@@ -23,17 +23,19 @@ import { onboardingDone, startOnboarding } from './app/onboarding.js';
 import { tick } from './app/session.js';
 import { showHome } from './app/setup.js';
 import { startLoop } from './app/render.js';
+import { Q, bootQuality } from './app/quality.js';
 import { toast } from './app/ui.js';
 import { setNotifier, autoBackup } from './store.js';
 
 // Test / debug hook: only in dev builds or with ?debug in the URL.
 if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) {
-  window.__ff = { S, scene, tick, get detector() { return A.detector; }, get widget() { return A.widget; }, eod, share, study, reminder };
+  window.__ff = { S, scene, tick, quality: Q, get detector() { return A.detector; }, get widget() { return A.widget; }, eod, share, study, reminder };
 }
 setNotifier((msg) => toast(msg, 7000));      // storage problems (corrupt data, full disk) are never silent
 autoBackup();                                  // first start of the day: snapshot the data as it was
+const measured = bootQuality();                // pick the drawing / detection tier for this machine
 showHome();
-startLoop();
+measured.then(startLoop);                      // the flower appears once, at the right level
 if (!onboardingDone()) startOnboarding();      // first visit: 3-step walkthrough, skippable, remembered
 
 // Offline support: the service worker (built by vite.config.js) caches the app, the wasm and the AI models.

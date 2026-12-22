@@ -524,3 +524,12 @@ kbd { font-family: var(--mono); font-size: 12.5px; min-width: 28px; text-align: 
 .camHint { text-align: center; min-height: 1.5em; }
 @media (max-width: 420px) { .chips.seg button { font-size: 12.5px; padding: 9px 4px; } }
 .mirrorBar .meter { transition: opacity .2s; }
+
+/* ---------- quality tiers (quality.js): weak machines get solid panels and no transitions ---------- */
+html.nofx { --glass: rgba(20, 16, 28, .94); }
+html.nofx *, html.nofx *::before, html.nofx *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+html.noanim *, html.noanim *::before, html.noanim *::after { animation: none !important; transition: none !important; }
+.perfRow { align-items: center; gap: 8px; flex-wrap: wrap; }
+.perfRow select { width: auto; background: #1a1522; color: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; font: inherit; }
+/* long lists: skip layout / paint of what is scrolled out of view */
+.bed { content-visibility: auto; contain-intrinsic-size: auto 260px; }

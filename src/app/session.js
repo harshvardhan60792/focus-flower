@@ -7,9 +7,10 @@ import { endBreak, endEyeBreak, showBreakOverlay, showEyeOverlay, startBreak, st
 import { notify, setIdleChrome, showCards, updateChrome } from './chrome.js';
 import { registerGap, showGapCard } from './gap.js';
 import { go, showScreen } from './nav.js';
-import { A, DISTRACTED, GOOD, NEUTRAL, NUDGES, S, STATUS_TEXT, UNTRACKED, camSettled, clockText, closeEvent, currentTask, detectGap, distTotal, fitSessionScene, focusClockText, freeze, growthNow, hudH, isWorkS, lowPower, offLabel, resetStretch, scene, scoreNow, settings, statusKey, statusLabel, tasksDone, view } from './state.js';
+import { A, DISTRACTED, GOOD, NEUTRAL, NUDGES, S, STATUS_TEXT, UNTRACKED, camSettled, clockText, closeEvent, currentTask, detectGap, distTotal, fitSessionScene, focusClockText, freeze, growthNow, hudH, isWorkS, offLabel, resetStretch, scene, scoreNow, settings, statusKey, statusLabel, tasksDone, view } from './state.js';
+import { Q } from './quality.js';
 import { placeAside, showReflect, startRecall } from './study.js';
-import { $, $$, announce, clamp, closeOverlay, esc, fmt, hideNudge, initIcons, mins, setAccent, setIcon, showNudge, toast } from './ui.js';
+import { $, $$, announce, clamp, closeOverlay, esc, fmt, hideNudge, initIcons, mins, setAccent, setIcon, setText, showNudge, toast } from './ui.js';
 import { dur, isoDate, reconcile } from '../worklog.js';
 import { closeWidget, initWidgetUi, toggleWidget } from './widgetui.js';
 import { showWrapup } from './work.js';
@@ -21,7 +22,7 @@ const refit = () => { hudH.v = hudEl.offsetHeight || hudH.v; if (S.active && A.s
 if (typeof ResizeObserver === 'function') new ResizeObserver(refit).observe(hudEl);
 addEventListener('resize', refit);
 // "Show camera mirror" (a setting, off by default): the ASCII mirror is only drawn while it is visible.
-export const syncMirror = () => $('#mirrorBox').classList.toggle('hidden', !(S.active && S.cam && settings.showMirror && !lowPower()));
+export const syncMirror = () => $('#mirrorBox').classList.toggle('hidden', !(S.active && S.cam && settings.showMirror && Q.p.mirror));
 export function setCamIcon() {
   const on = !!S.cam;
   setIcon($('#camBtn'), on ? 'cam' : 'camoff', on ? 'Camera on: switch to timer only (K)' : 'Timer only: turn the camera on (K)');
@@ -43,7 +44,8 @@ const TRACKING_INIT = (cam) => ({ camAtStart: !!cam, camSec: 0, trackedSec: 0, c
 export const GAP_MS = 3000;               // a tick this late = page was suspended / computer slept
 export const GAP_PROMPT_MS = 120000;      // ...and this late = ask what to do with the missing time
 export const IDLE_UNKNOWN_MS = 10 * 60000; // 10 min with no usable detection = also ask
-export const TICK_MS = 200;               // ticker period (also gives ~5 detections per second)
+export const TICK_MS = 200;               // fastest ticker period (also gives ~5 detections per second)
+export const IDLE_TICK_MS = 1000;         // timer only / paused / break: nothing to read, just keep the clock
 
 // ----- starting, resuming, stopping -----
 export async function startSession(topic, goal) {
@@ -95,7 +97,7 @@ export async function startWorkSession(intent, tasks) {
 export async function resumeCamera() {
   if (!S.cam || !A.detector || S.retrying) return;
   S.retrying = true;
-  try { await A.detector.start({ phone: S.phone }); A.detector.clearTimers(); }
+  try { await A.detector.start({ phone: S.phone && Q.p.phone }); A.detector.clearTimers(); }
   catch { S.retryAt = Date.now(); }                       // tick() shows "camera busy" and keeps retrying
   S.retrying = false;
 }
@@ -155,9 +157,8 @@ $('#intBtn').onclick = () => logInterruption();
 // Shared by new + resumed sessions: builds the UI and starts the ticker / camera.
 export async function bootSession(resumed) {
   setAccent(S.palette);
-  scene.flower = new Flower({ seed: S.seed, palette: S.palette, petals: 8, density: lowPower() ? 0.4 : 0.65 });
+  scene.flower = new Flower({ seed: S.seed, palette: S.palette, petals: 8, density: 0.65 });
   Object.assign(scene, { growth: resumed ? growthNow() : 0, health: 1, bloom: 0, wilt: 0, targetWilt: 0, cx: () => view.W / 2, baseY: () => scene.baseYv, scale: 1, dim: 1 });
-  A.detector?.setMinGap(detectGap()); A.detector?.setLowPower(lowPower());
   $('#sTopic').textContent = S.topic;
   $('#sGoal').textContent = S.goal ? '🎯 ' + S.goal : '';
   const work = S.kind === 'work';
@@ -201,10 +202,25 @@ export function setPrep(step) {
   el.querySelector('.fg').style.strokeDashoffset = String(56.55 * (1 - (step - 0.4) / 3));
 }
 
+// The detector follows the quality tier: how often it looks, how big the frames are, whether the (heavy) phone model runs.
+function tuneDetector() {
+  const d = A.detector;
+  if (!d) return;
+  d.gapFn = detectGap; d.frameW = Q.p.frame; d.camSize = Q.p.cam;
+}
+Q.onChange(() => {
+  if (!S.active) return;
+  tuneDetector(); syncMirror();
+  if (S.cam && A.detector?.modelsReady) {
+    A.detector.setPhone(S.phone && Q.p.phone);
+    if (S.phone && !Q.p.phone && !S.phoneNoted) { S.phoneNoted = true; toast('Phone detection is paused to keep this computer smooth (Options → Performance).', 4000); }
+  }
+});
+
 export async function startCamera() {
   A.detector ||= new FocusDetector(video);
   A.detector.reset();
-  A.detector.setMinGap(detectGap()); A.detector.setLowPower(lowPower());
+  tuneDetector();
   if (S.kind === 'work') A.detector.setProfile('work', { awaySec: S.awaySec, single: S.single });
   else A.detector.setProfile(S.type);
   if (S.meeting) return;                                   // resumed in the middle of a meeting: camera stays free
@@ -212,9 +228,10 @@ export async function startCamera() {
     S.camReadyAt = null;
     setStatus('calibrating', 'Preparing camera…');
     setPrep(1);
-    await A.detector.start({ phone: S.phone, onStatus: (msg, step) => { if (step) setPrep(step); if (msg) setStatus('calibrating', 'Preparing camera… ' + msg.replace(/…$/, '').toLowerCase()); } });
+    await A.detector.start({ phone: S.phone && Q.p.phone, onStatus: (msg, step) => { if (step) setPrep(step); if (msg) setStatus('calibrating', 'Preparing camera… ' + msg.replace(/…$/, '').toLowerCase()); } });
     A.detector.reset();
     S.camReadyAt = Date.now(); setStatus('calibrating');
+    if (S.phone && !Q.p.phone && !S.phoneNoted) { S.phoneNoted = true; toast('Phone detection is off on this performance level (Options → Performance).', 4000); }
     setPrep(3);                                            // models loaded; the detector now calibrates to your face
   } catch (err) {
     setPrep(0);
@@ -236,7 +253,7 @@ export async function retryCamera() {
   S.retrying = true;
   try {
     A.detector.stop();
-    await A.detector.start({ phone: S.phone });
+    await A.detector.start({ phone: S.phone && Q.p.phone });
     A.detector.reset();
     toast('Camera is back');
   } catch { /* still busy; tick() tries again in 15 s */ }
@@ -257,15 +274,25 @@ export function stopSession() {
 }
 
 // ----- the ticker (Web Worker, with setInterval fallback) -----
-let worker = null, fallbackTimer = null;
+let worker = null, fallbackTimer = null, tickKey = '';
+const reading = () => S.cam && !S.paused && !S.meeting && S.phase === 'focus' && !S.eyeEnd;
+const wantedTickMs = () => (reading() ? clamp(Math.round(detectGap()), TICK_MS, document.hidden ? IDLE_TICK_MS : IDLE_TICK_MS / 2) : IDLE_TICK_MS);
+// Slow ticks are aligned to the session's own seconds (phaseStart), so the clock changes right on time.
+const tickPlan = () => { const ms = wantedTickMs(); return { ms, at: ms === IDLE_TICK_MS && !S.paused && !S.meeting && !S.eyeEnd ? S.phaseStart % 1000 : null }; };
+function retuneTicker() {
+  if (!worker) return;
+  const p = tickPlan(), key = p.ms + ':' + p.at;
+  if (key !== tickKey) { tickKey = key; worker.postMessage({ cmd: 'start', ...p }); }
+}
 export function startTicker() {
   stopTicker();
-  const fallback = () => { worker?.terminate(); worker = null; if (!fallbackTimer) fallbackTimer = setInterval(tick, 250); };
+  const fallback = () => { worker?.terminate(); worker = null; if (!fallbackTimer) fallbackTimer = setInterval(tick, IDLE_TICK_MS / 2); };
   try {
     worker = new Worker(new URL('../ticker.worker.js', import.meta.url), { type: 'module' });
     worker.onmessage = tick;
     worker.onerror = fallback;
-    worker.postMessage({ cmd: 'start', ms: TICK_MS });
+    tickKey = '';
+    retuneTicker();
   } catch { fallback(); }
 }
 export function stopTicker() {
@@ -280,6 +307,7 @@ export function persist() {
   saveLive({ savedAt: S.savedAt, S });
 }
 addEventListener('pagehide', persist);
+document.addEventListener('visibilitychange', () => { if (S.active) { if (!document.hidden) refresh(); retuneTicker(); } });
 addEventListener('beforeunload', (e) => { if (S.active) { persist(); e.preventDefault(); e.returnValue = ''; } });
 
 export const LIVE_MAX_AGE = 12 * 3600 * 1000;
@@ -411,13 +439,14 @@ export function tick() {
   S.lastTick = now;
   softRefresh(now);
   autosaveIfDue(now);
+  retuneTicker();
 }
 
 const autosaveIfDue = (now) => { if (now - (S.savedAt || 0) >= 5000) persist(); };
 
 // Paused: the phase clock holds still.
 function tickPaused(now, dtMs) {
-  freeze(dtMs); S.lastTick = now; refresh(); A.widget?.update();
+  freeze(dtMs); S.lastTick = now; softRefresh(now); retuneTicker();
 }
 
 // Meeting / away: logged as its own kind of time, the phase clock is frozen, nothing else runs.
@@ -428,6 +457,7 @@ function tickAway(now, dtMs) {
   freeze(dtMs); S.lastTick = now;
   softRefresh(now);
   autosaveIfDue(now);
+  retuneTicker();
 }
 
 // The computer slept / the page was suspended for minutes: don't silently keep or lose that time, ask.
@@ -507,10 +537,12 @@ function checkEyeBreak() {
   if (S.eye && !S.meeting && S.type !== 'paper' && S.phase === 'focus' && !S.eyeEnd && S.sinceEye >= 20 * 60) startEyeBreak();
 }
 
-// DOM updates are cheap but not free: ~4 Hz when visible, 1 Hz when hidden (the clock only changes once a second).
+// DOM updates are cheap but not free: only when the clock shows a new second (or a second has passed), so at most ~1/s.
 export function softRefresh(now) {
-  if (now - (S.refreshedAt || 0) < (document.hidden ? 1000 : 250)) return;
-  S.refreshedAt = now;
+  const c = clockText();
+  if (c === S.shownClock && S.state === S.shownState && now - (S.refreshedAt || 0) < 1000) return;
+  S.refreshedAt = now; S.shownClock = c; S.shownState = S.state;
+  if (document.hidden && !A.widget) { updateChrome(); return; }          // nobody can see the HUD: only the tab title / icon
   refresh();
   A.widget?.update();
 }
@@ -592,35 +624,35 @@ export function refresh() {
   const brk = S.phase === 'break';
   const work = S.kind === 'work';
   const p = $('#phase');
-  p.textContent = brk ? 'Break' : S.meeting ? offLabel() : (pomo ? 'Focus' : work && S.mode === 'open' ? 'Open' : 'Flow');
+  setText(p, brk ? 'Break' : S.meeting ? offLabel() : (pomo ? 'Focus' : work && S.mode === 'open' ? 'Open' : 'Flow'));
   p.classList.toggle('break', brk);
   p.classList.toggle('off', !!S.meeting);
-  $('#clock').textContent = clockText();
-  $('#round').textContent = S.meeting ? `Focus clock paused at ${focusClockText()}` : pomo ? `Round ${Math.min(S.round, S.rounds)} of ${S.rounds}`
+  setText($('#clock'), clockText());
+  setText($('#round'), S.meeting ? `Focus clock paused at ${focusClockText()}` : pomo ? `Round ${Math.min(S.round, S.rounds)} of ${S.rounds}`
     : work ? `${mins(S.meetingSec)} in meetings · ${S.breaks} breaks`
-      : `Break suggested when you tire · ${S.breaks} breaks`;
-  $('#focusedTxt').textContent = mins(S.focused);
+      : `Break suggested when you tire · ${S.breaks} breaks`);
+  setText($('#focusedTxt'), mins(S.focused));
   if (work) {
-    $('#scoreTxt').textContent = S.interruptions.length;
-    $('#growTxt').textContent = `${tasksDone()}/${S.tasks.length}`;
+    setText($('#scoreTxt'), S.interruptions.length);
+    setText($('#growTxt'), `${tasksDone()}/${S.tasks.length}`);
     const t = currentTask();
-    $('#taskTxt').textContent = t ? t.text : S.tasks.length ? 'All tasks done 🎉' : 'No tasks yet. Add one below.';
-    $('#taskBtn .chk').textContent = t ? '○' : '✓';
+    setText($('#taskTxt'), t ? t.text : S.tasks.length ? 'All tasks done 🎉' : 'No tasks yet. Add one below.');
+    setText($('#taskBtn .chk'), t ? '○' : '✓');
     $('#taskBtn').disabled = !t;
     setMeetIcon();
     $('#meetBtn').disabled = brk || (S.meeting && S.offKind === 'lunch');
     $('#intBtn').disabled = brk;
   } else {
-    $('#scoreTxt').textContent = scoreNow() + '%';
-    $('#growTxt').textContent = Math.round(clamp(S.focused / S.target) * 100) + '%';
+    setText($('#scoreTxt'), scoreNow() + '%');
+    setText($('#growTxt'), Math.round(clamp(S.focused / S.target) * 100) + '%');
   }
   $('#camMeeting').classList.toggle('hidden', !work);
   setAwayIcon();
   $('#awayBtn').disabled = brk || (S.meeting && S.offKind === 'meeting');
   $('#breakBtn').disabled = brk;
   $('#fatigueBar').style.width = Math.round((1 - S.fatigue) * 100) + '%';
-  const bc = $('#breakClock'); if (bc) bc.textContent = fmt(Math.ceil((S.phaseEnd - S.lastTick) / 1000));
-  const ec = $('#eyeClock'); if (ec && S.eyeEnd) ec.textContent = Math.max(0, Math.ceil((S.eyeEnd - S.lastTick) / 1000));
+  const bc = $('#breakClock'); if (bc) setText(bc, fmt(Math.ceil((S.phaseEnd - S.lastTick) / 1000)));
+  const ec = $('#eyeClock'); if (ec && S.eyeEnd) setText(ec, Math.max(0, Math.ceil((S.eyeEnd - S.lastTick) / 1000)));
   if (prepStep && S.state !== 'calibrating') setPrep(0);       // calibration finished (or the camera went away)
   const k = statusKey();
   if (k !== S.shownKey) setStatus(k);

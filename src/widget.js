@@ -2,6 +2,7 @@
 // Shows the growing flower, timer, status and a few buttons in a small floating window.
 import { Flower } from './flower.js';
 import { dur } from './worklog.js';
+import { Q } from './app/quality.js';
 
 export const widgetSupported = () => typeof window !== 'undefined' && 'documentPictureInPicture' in window;
 
@@ -101,12 +102,13 @@ export async function openWidget({ model, actions, onClose }) {
     const r = canvas.getBoundingClientRect();
     cw = Math.max(40, Math.round(r.width)); ch = Math.max(40, Math.round(r.height));
     canvas.width = cw * dpr; canvas.height = ch * dpr; c2.setTransform(dpr, 0, 0, dpr, 0, 0);
+    paint();                                                 // a resized canvas is blank
   };
-  fit(); pip.addEventListener('resize', fit);
-  if (typeof pip.ResizeObserver === 'function') new pip.ResizeObserver(fit).observe(canvas.parentElement);
 
   let flower = null, flowerKey = '', growth = 0, health = 1, stopped = false, last = 0, reduced = false;
   const fmtDur = dur;
+  const text = (s, v) => { const e = q(s), t = String(v); if (e.textContent !== t) e.textContent = t; };
+  const icon = (s, name) => { const e = q(s); if (e.dataset.ico !== name) { e.dataset.ico = name; e.innerHTML = ICONS[name]; } };
   const setFlower = (m) => {
     const key = m.seed + ':' + m.palette;
     if (key !== flowerKey) { flowerKey = key; flower = new Flower({ seed: m.seed, palette: m.palette, petals: 8, density: 0.45 }); growth = m.growth; }
@@ -116,54 +118,58 @@ export async function openWidget({ model, actions, onClose }) {
     if (stopped) return;
     const m = model(); if (!m) return;
     setFlower(m);
-    q('.phase').textContent = m.phaseLabel;
+    text('.phase', m.phaseLabel);
     q('.phase').classList.toggle('break', m.isBreak);
     q('.phase').classList.toggle('off', !!m.offBusy);
     q('.bf').hidden = !m.isBreak;
-    q('.clock').textContent = m.clock;
+    text('.clock', m.clock);
     q('.st').className = 'st ' + m.state;
-    q('.st span').textContent = m.statusText;
+    text('.st span', m.statusText);
     if (!!m.work !== workMode) {                       // Work layout: shorter flower, task row, Meeting / interruption buttons
       workMode = !!m.work; fit();
       q('.task').hidden = !workMode; q('.mt').hidden = !workMode; q('.it').hidden = !workMode; q('.br').hidden = workMode;
     }
     if (m.work) {
-      q('.score').textContent = `✓ ${m.work.done}/${m.work.total} tasks · ⚡ ${m.work.ints} · ✿ ${m.score}%`;
-      q('.tt').textContent = m.work.task; q('.tt').title = m.work.task;
+      text('.score', `✓ ${m.work.done}/${m.work.total} tasks · ⚡ ${m.work.ints} · ✿ ${m.score}%`);
+      text('.tt', m.work.task); q('.tt').title = m.work.task;
       q('.tk').disabled = !m.work.canDone;
       q('.mt').classList.toggle('on', m.work.meeting);
       q('.mt').disabled = m.isBreak; q('.it').disabled = m.isBreak;
-    } else q('.score').textContent = `✿ ${m.score}% focus · ${m.grown}% grown`;
-    if (m.note) q('.score').textContent = m.note;                // meeting / away: the focus clock is paused and says where
-    q('.pz').innerHTML = m.paused ? ICONS.play : ICONS.pause;
+    } else text('.score', `✿ ${m.score}% focus · ${m.grown}% grown`);
+    if (m.note) text('.score', m.note);                // meeting / away: the focus clock is paused and says where
+    icon('.pz', m.paused ? 'play' : 'pause');
     q('.pz').title = q('.pz').ariaLabel = m.paused ? 'Resume' : 'Pause'; q('.pz').classList.toggle('on', !!m.paused);
     reduced = !!m.reduced;
     q('.lu').classList.toggle('on', m.away); q('.lu').disabled = m.isBreak || (m.offBusy && !m.away);
     q('.lu').title = q('.lu').ariaLabel = m.away ? 'Back from away (L)' : 'Away / lunch (L)';
-    q('.gt').textContent = `${fmtDur(m.goal.done)} / ${fmtDur(m.goal.target)}`;
+    text('.gt', `${fmtDur(m.goal.done)} / ${fmtDur(m.goal.target)}`);
     q('.gbar i').style.width = Math.round(Math.min(1, m.goal.done / Math.max(1, m.goal.target)) * 100) + '%';
     q('.br').disabled = m.isBreak;
-    q('.cm').innerHTML = m.cam ? ICONS.cam : ICONS.camoff; q('.cm').classList.toggle('on', !m.cam);
+    icon('.cm', m.cam ? 'cam' : 'camoff'); q('.cm').classList.toggle('on', !m.cam);
     q('.cm').title = q('.cm').ariaLabel = m.cam ? 'Camera on: switch to timer only (K)' : 'Timer only: turn the camera on (K)';
     update.m = m;
   }
 
-  // Draw with the PiP window's own rAF (the main page's rAF stops when hidden). ~20 fps.
+  function paint(now = performance.now()) {
+    const m = update.m;
+    if (!m || !flower) return;
+    const dt = Math.min(Q.p.still ? 2 : 0.5, (now - last) / 1000 || 0.05);
+    last = now;
+    growth += (m.growth - growth) * Math.min(1, dt * 2);
+    health += ((m.healthy ? 1 : 0.15) - health) * Math.min(1, dt * 1.5);
+    c2.clearRect(0, 0, cw, ch);
+    const still = reduced || Q.p.still;
+    flower.draw(c2, cw, ch, now / 1000, { growth, health, scale: 1.15, cx: cw / 2, baseY: ch * 0.98, spin: !still, twinkle: !still && Q.p.twinkle, quality: Q.p });
+  }
+
+  // Draw with the PiP window's own timers (the main page's stop when hidden), at the rate of the quality tier.
   function loop(now) {
     if (stopped) return;
-    const dt = Math.min(0.25, (now - last) / 1000 || 0.05);
-    if (now - last >= (reduced ? 100 : 50)) {
-      last = now;
-      const m = update.m;
-      if (m && flower) {
-        growth += (m.growth - growth) * Math.min(1, dt * 2);
-        const target = m.healthy ? 1 : 0.15;
-        health += (target - health) * Math.min(1, dt * 1.5);
-        c2.clearRect(0, 0, cw, ch);
-        flower.draw(c2, cw, ch, now / 1000, { growth, health, scale: 1.15, cx: cw / 2, baseY: ch * 0.98, spin: !reduced, twinkle: !reduced });
-      }
-    }
-    pip.requestAnimationFrame(loop);
+    const gap = 1000 / Math.min(Q.p.widgetFps, reduced ? 10 : 30);
+    const t0 = performance.now();
+    paint(now);
+    Q.noteDraw(performance.now() - t0, gap);
+    pip.setTimeout(() => pip.requestAnimationFrame(loop), gap - 12);
   }
 
   q('.pz').onclick = () => { actions.togglePause(); update(); };
@@ -178,6 +184,8 @@ export async function openWidget({ model, actions, onClose }) {
 
   pip.addEventListener('pagehide', () => { stopped = true; onClose?.(); });
   update();
+  fit(); pip.addEventListener('resize', fit);
+  if (typeof pip.ResizeObserver === 'function') new pip.ResizeObserver(fit).observe(canvas.parentElement);
   pip.requestAnimationFrame(loop);
   return { win: pip, update, close: () => { try { pip.close(); } catch { /* already closed */ } } };
 }

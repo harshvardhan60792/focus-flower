@@ -1,6 +1,7 @@
 // Background canvas loop, the ASCII camera mirror and the big flower.
 import { video } from './session.js';
-import { A, GOOD, legendHook, NEUTRAL, S, growthNow, lowPower, scene, seedGrowth, view } from './state.js';
+import { Q } from './quality.js';
+import { A, GOOD, legendHook, NEUTRAL, S, growthNow, scene, seedGrowth, view } from './state.js';
 import { $, REDUCED, clamp } from './ui.js';
 // ---------- background canvas ----------
 export const bg = $('#bg');
@@ -8,18 +9,19 @@ export const ctx = bg.getContext('2d');
 let DPR = 1;
 // The canvas covers only the box the flower can occupy, not the whole window. A software canvas is copied to the compositor on
 // every frame ("Commit" on the main thread), so its cost grows with its area: a full 1440x900 canvas for a flower ~500 px wide wasted ~2/3 of it.
-// The particles are drawn at a lower internal resolution (LOWRES) and smoothed up by the browser: that makes each square a soft glowing dot
-// and cuts the pixels to raster / copy by ~60%. The words get their own full-resolution canvas on top, so text stays sharp.
-const LOWRES = 0.5;
+// The particles are drawn at a lower internal resolution (quality tier: 0.6 .. 0.34) and smoothed up by the browser: that makes each square a
+// soft glowing dot and cuts the pixels to raster / copy. The words get their own full-resolution canvas on top, so text stays sharp.
 export const wbg = document.createElement('canvas');
 wbg.id = 'bgw'; wbg.setAttribute('aria-hidden', 'true'); wbg.style.display = 'none';
 bg.after(wbg);
 export const wctx = wbg.getContext('2d');
 let box = { x: 0, y: 0, w: 0, h: 0 };
+let wordsAt = 0;
 function applyBox(x, y, w, h) {
   if (Math.abs(x - box.x) <= 1 && Math.abs(y - box.y) <= 1 && Math.abs(w - box.w) <= 1 && Math.abs(h - box.h) <= 1) return;
   box = { x, y, w, h };
-  const k = Math.min(DPR, 1) * LOWRES;
+  const k = Math.min(DPR, 1) * Q.p.scale;
+  wordsAt = 0;                                               // resizing a canvas clears it: redraw the words
   for (const c of [bg, wbg]) Object.assign(c.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px', right: 'auto', bottom: 'auto' });
   bg.width = Math.max(1, Math.round(w * k)); bg.height = Math.max(1, Math.round(h * k));
   ctx.setTransform(k, 0, 0, k, -x * k, -y * k);               // drawing code keeps using window coordinates
@@ -47,7 +49,7 @@ export const RAMP = ' .:-=+*#%@';
 export const STATE_COL = { lunch: '#8ad6c4', meeting: '#b48cff', interrupted: '#ffbe5c', unknown: '#a39aa6', camBusy: '#a39aa6', break: '#a39aa6', focused: '#5fe0a0', calibrating: '#ffbe5c', lookingAway: '#ffbe5c', phone: '#ff6b6b', away: '#ff6b6b', sleepy: '#7aa8ff', paused: '#a39aa6', off: '#a39aa6' };
 export const glyphs = document.createElement('canvas'); let glyphKey = '';
 export function drawMirror() {
-  if (mirrorBox.classList.contains('hidden') || !S.cam || video.readyState < 2 || document.hidden || S.state === 'camBusy' || S.meeting || lowPower() || A.widget) return;
+  if (mirrorBox.classList.contains('hidden') || !S.cam || video.readyState < 2 || document.hidden || S.state === 'camBusy' || S.meeting || !Q.p.mirror || A.widget) return;
   sctx.save(); sctx.scale(-1, 1);
   sctx.drawImage(video, -small.width, 0, small.width, small.height);
   sctx.restore();
@@ -90,31 +92,68 @@ function showLegend(words) {
 }
 
 // ---------- main loop (drawing only; session logic runs in tick()) ----------
-// Budget: ~30 fps visible (15 in low power / reduced motion), ~5 fps while the pop-out A.widget is open
-// (you're not looking at this page), nothing when hidden, and nothing but the cached backdrop on data screens.
+// Only wakes when a redraw is due (a timer, then one animation frame), at the rate of the quality tier; nothing is drawn
+// when the page is hidden, when the pop-out widget is what you are looking at, or on data screens (backdrop only).
 let last = performance.now();
-let mirrorAt = 0, drawAt = 0, bgClean = false;
-addEventListener('resize', () => { bgClean = false; });
-export function startLoop() { requestAnimationFrame(frame); }
+let mirrorAt = 0, drawAt = 0, bgClean = false, timer = 0, raf = 0, drawnKey = '', drawnFlower = null;
+const WORDS_MS = [125, 125, 170, 250, 500];                   // how often the word labels are redrawn (per tier)
+const TYPING = new Set(['recall', 'reflect', 'wrapup']);       // you are typing: keep the page free
+const NAP = 250;                                               // longest sleep: a screen / status change shows within this
+function wake(ms) {
+  clearTimeout(timer); cancelAnimationFrame(raf);
+  timer = setTimeout(() => { raf = requestAnimationFrame(frame); }, Math.max(0, ms - 12));
+}
+export function startLoop() { wake(0); }
+const redrawNow = () => { bgClean = false; drawAt = 0; wordsAt = 0; wake(0); };
+addEventListener('resize', redrawNow);
+document.addEventListener('visibilitychange', redrawNow);
+addEventListener('focus', redrawNow);
+Q.onChange(() => { box = { x: 0, y: 0, w: 0, h: 0 }; redrawNow(); });
+// garden flowers scrolled into view get drawn at the next wake-up, however slow the tier's frame rate is
+addEventListener('scroll', () => { if (A.screen === 'garden') drawAt = 0; }, { passive: true, capture: true });
+
+const blooming = () => A.screen === 'bloom' && scene.bloom < 1;
+function fps(inSession) {
+  const p = Q.p;
+  if (p.still && blooming()) return 6;                        // the one moment worth animating even on a potato
+  let f = inSession ? (S.kind === 'work' ? Math.min(12, p.fps) : p.fps) : p.homeFps;
+  if (A.screen === 'garden') f = Math.min(f, 15);
+  if (TYPING.has(A.screen)) f = Math.min(f, 10);
+  if (REDUCED) f = Math.min(f, 8);
+  if (inSession && A.widget) f = Math.min(f, 4);
+  return f;
+}
+// Runs when a redraw may be due. A sleeping loop costs one timer; an animation frame is only requested to draw.
 function frame(now) {
-  requestAnimationFrame(frame);
-  if (document.hidden) { last = now; return; }              // nothing to draw: save CPU/battery
+  if (document.hidden) { last = now; wake(1000); return; }    // nothing to draw: save CPU/battery
   const inSession = A.screen === 'session' && S.active;
+  if (inSession && A.widget && !document.hasFocus()) { last = now; wake(500); return; }   // the widget is the view
   const animating = scene.dim > 0.01 || A.screen === 'garden';
-  if (!animating) {                                         // Today / compare / hidden flower: draw the backdrop once
+  if (!animating) {                                           // Today / compare / hidden flower: draw the backdrop once
     if (!bgClean) { ctx.clearRect(0, 0, view.W, view.H); bgClean = true; }
-    last = now; return;
+    last = now; wake(NAP); return;
   }
   bgClean = false;
-  const gapMs = inSession && A.widget ? 200 : A.screen === 'garden' ? 50 : (lowPower() || REDUCED) ? 66 : inSession ? (S.kind === 'work' ? 100 : 80) : 33;   // in a session the flower turns slowly: ~12 fps (10 in Work, which runs all day) still looks smooth
-  if (now - drawAt < gapMs - 3) return;
-  drawAt = now;
-  const dt = Math.min(0.25, (now - last) / 1000);
+  const gapMs = 1000 / fps(inSession);
+  const key = A.screen + (inSession ? (S.paused ? 'p' : S.state + S.phase) : '');
+  const changed = key !== drawnKey || scene.flower !== drawnFlower;
+  if (!changed && now - drawAt < gapMs - 8) { wake(Math.min(NAP, gapMs - (now - drawAt))); return; }
+  drawAt = now; drawnKey = key; drawnFlower = scene.flower;
+  if (changed) wordsAt = 0;
+  const t0 = performance.now();
+  draw(now, inSession);
+  const took = performance.now() - t0;
+  Q.noteDraw(took, gapMs);
+  wake(Math.min(NAP, gapMs - took));
+}
+
+function draw(now, inSession) {
+  const dt = Math.min(Q.p.still ? 2 : 0.5, (now - last) / 1000);
   last = now;
   const t = now / 1000;
 
   if (inSession) {
-    if (now - mirrorAt > 250) { drawMirror(); mirrorAt = now; }   // ASCII mirror ~6 fps
+    if (now - mirrorAt > 250) { drawMirror(); mirrorAt = now; }   // ASCII mirror ~4 fps
     scene.growth += (growthNow() - scene.growth) * Math.min(1, dt * 2);
     const healthy = S.paused || S.phase === 'break' || GOOD.has(S.state) || NEUTRAL.has(S.state);
     scene.health += ((healthy ? 1 : 0.15) - scene.health) * Math.min(1, dt * 1.5);
@@ -133,13 +172,14 @@ function frame(now) {
     const y0 = Math.max(0, Math.floor(baseY - tall * SS)), y1 = Math.min(view.H, Math.ceil(baseY + 0.04 * SS));
     applyBox(x0, y0, Math.max(2, x1 - x0), Math.max(2, y1 - y0));
     ctx.clearRect(0, 0, view.W, view.H);                              // (the transform maps window coordinates onto the box)
-    const showWords = A.screen === 'bloom' && scene.flower.words.length > 0 && scene.bloom > 0;
+    const showWords = (A.screen === 'bloom' || A.screen === 'home') && scene.flower.words.length > 0 && scene.bloom > 0;
     if (showWords !== wordsShown) { wordsShown = showWords; wbg.style.display = showWords ? '' : 'none'; }
-    if (showWords) { wctx.clearRect(0, 0, view.W, view.H); wctx.globalAlpha = scene.dim; }
+    const labels = !showWords || !wordsAt || (!Q.p.still && now - wordsAt >= WORDS_MS[Q.tier] - 6) || (A.screen === 'bloom' && scene.bloom < 1);
+    if (showWords && labels) { wordsAt = now; wctx.clearRect(0, 0, view.W, view.H); wctx.globalAlpha = scene.dim; }
     ctx.globalAlpha = scene.dim;
     scene.flower.draw(ctx, view.W, view.H, t, {
       growth: inSession ? seedGrowth(scene.growth) : scene.growth, health: scene.health, bloomWords: scene.bloom, wilt: scene.wilt,
-      scale: sc, cx, baseY, spin: !REDUCED, twinkle: !REDUCED, textCtx: showWords ? wctx : null,
+      scale: sc, cx, baseY, spin: !REDUCED && !Q.p.still, twinkle: !REDUCED && Q.p.twinkle, textCtx: showWords ? wctx : null, labels, quality: Q.p,
       bounds: { x0: box.x + 6, y0: Math.max(box.y, 64) + 4, x1: box.x + box.w - 6, y1: Math.min(box.y + box.h, baseY) - 4 },
     });
     ctx.globalAlpha = 1;
@@ -155,7 +195,7 @@ function frame(now) {
       const cc = c.getContext('2d');
       cc.clearRect(0, 0, c.width, c.height);
       cc.globalAlpha = g.alpha ?? 1;
-      g.f.draw(cc, c.width, c.height, t + g.s.seed, { bloom: false, growth: Math.max(0.55, g.s.growth), health: 1, wilt: g.wilt, scale: g.ghost ? 1.2 : 1.45, baseY: c.height * 1.02, spin: !REDUCED, twinkle: !REDUCED });
+      g.f.draw(cc, c.width, c.height, t + g.s.seed, { bloom: false, growth: Math.max(0.55, g.s.growth), health: 1, wilt: g.wilt, scale: g.ghost ? 1.2 : 1.45, baseY: c.height * 1.02, spin: !REDUCED && !Q.p.still, twinkle: !REDUCED && Q.p.twinkle, quality: Q.p });
       cc.globalAlpha = 1;
     }
   }

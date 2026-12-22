@@ -10,6 +10,8 @@ export const fmt = (sec) => {
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
 };
+// Writing textContent replaces the text node (style / layout work) even when nothing changed: skip that.
+export const setText = (el, v) => { const t = String(v); if (el.textContent !== t) el.textContent = t; };
 // One duration format everywhere: 40s, 45m, 3h 15m (see worklog.dur). `mins` is kept as the short name.
 export const mins = dur;
 export const REDUCED = reducedMotion();
@@ -45,7 +47,7 @@ export function clearToast() { clearTimeout(toast.t); const t = $('#toast'); if 
 // Icon buttons: <button data-ico="brk" data-label="Take a break (B)">. setIcon swaps the glyph and keeps tooltip + aria-label in step.
 export function setIcon(el, name, label) {
   if (el.dataset.ico !== name || !el.firstChild) { el.dataset.ico = name; el.innerHTML = ICONS[name]; }
-  if (label) { el.title = label; el.setAttribute('aria-label', label); }
+  if (label && el.title !== label) { el.title = label; el.setAttribute('aria-label', label); }
 }
 export function initIcons() { $$('[data-ico]').forEach((b) => setIcon(b, b.dataset.ico, b.dataset.label)); }
 

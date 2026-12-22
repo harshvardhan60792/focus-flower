@@ -1,13 +1,17 @@
 // Shared state: settings, the live session object S, app singletons A, the background-flower scene, and numbers derived from them.
 import { Flower } from '../flower.js';
 import { loadSettings } from '../store.js';
+import { Q } from './quality.js';
 import { clamp, fmt } from './ui.js';
 export const WORK_DEFAULTS = { timer: 'open', focusMin: 50, breakMin: 10, rounds: 4, useCam: true, usePhone: false, single: false, awaySec: 30, eyeBreak: false, nudgeSound: false };
-export const settings = { appMode: 'study', type: 'screen', mode: 'pomodoro', focusMin: 25, breakMin: 5, rounds: 2, useCam: true, usePhone: true, eyeBreak: true, nudgeSound: true, lowPower: false, showMirror: false, lastTopic: '', lastGoal: '', ...loadSettings() };
+export const settings = { appMode: 'study', type: 'screen', mode: 'pomodoro', focusMin: 25, breakMin: 5, rounds: 2, useCam: true, usePhone: true, eyeBreak: true, nudgeSound: true, showMirror: false, lastTopic: '', lastGoal: '', ...loadSettings() };
 settings.work = { ...WORK_DEFAULTS, lastIntent: '', lastTasks: [], ...(settings.work || {}) };
 settings.evening = { on: false, time: '20:00', ...(settings.evening || {}) };   // optional evening streak reminder
 settings.goals = { work: 4, study: 2, ...(settings.goals || {}) };       // daily focus goals, hours
-export const lowPower = () => !!settings.lowPower;
+// "Performance" setting (replaces the old "Low power" toggle: whoever had it on gets Battery saver)
+if (!settings.perf) settings.perf = settings.lowPower ? 'saver' : 'auto';
+delete settings.lowPower;
+Q.setMode(settings.perf);
 
 // What the background shows
 export const HOME_WORDS = {
@@ -15,7 +19,7 @@ export const HOME_WORDS = {
   work: ['ship it', 'deep work', 'one thing', 'done', 'flow', 'less noise', 'next step'],
 };
 export const scene = {
-  flower: new Flower({ seed: 7, palette: 0, words: HOME_WORDS.study, petals: 7 }),
+  flower: new Flower({ seed: 7, palette: 0, words: HOME_WORDS.study, petals: 7, density: 0.7 }),
   growth: 1, health: 1, bloom: 1, wilt: 0, targetWilt: 0, cx: () => view.W * 0.32, baseY: () => view.H * 0.95, scale: 1.0, dim: 0.55,
 };
 export const FLOWER_SCREENS = new Set(['home', 'session', 'bloom', 'recall', 'reflect', 'wrapup']);   // others hide the big flower
@@ -80,7 +84,8 @@ export const isWorkS = () => S.active && S.kind === 'work';
 export const currentTask = () => S.tasks?.find((t) => !t.done);
 export const tasksDone = () => (S.tasks || []).filter((t) => t.done).length;
 
-export const detectGap = () => (lowPower() ? 500 : document.hidden ? 450 : 220);   // ms between detection runs: ~4.5 Hz, 2 Hz low power / hidden
+// ms between camera checks: from the quality tier (stretched when the page is struggling), slower while you are not looking at the page
+export const detectGap = () => Math.round(document.hidden || A.widget ? Math.max(450, Q.detGap() * 1.7) : Q.detGap());
 export const statusKey = () => (S.paused ? 'paused' : S.phase === 'break' ? 'break' : S.state);
 // Meeting / Away: the focus clock holds still and this separate timer counts how long you have been out (it only runs while meeting / away).
 export const offClockText = () => fmt(S.offSec || 0);

@@ -77,7 +77,7 @@
             <label class="tog"><input type="checkbox" id="eyeBreak" checked /> <span>20-20-20 eye breaks</span></label>
             <label class="tog"><input type="checkbox" id="nudgeSound" checked /> <span>Nudge sounds</span></label>
             <label class="tog"><input type="checkbox" id="showMirror" /> <span>Show camera mirror</span></label>
-            <label class="tog"><input type="checkbox" id="lowPower" /> <span>Low power (2 Hz detection, no mirror, lighter flower)</span></label>
+            <div class="row perfRow"><label for="perf">Performance</label><select id="perf"><option value="auto">Auto</option><option value="high">High</option><option value="balanced">Balanced</option><option value="saver">Battery saver (potato)</option></select><span class="muted small" id="perfHint"></span></div>
             <div class="row evRow"><label class="tog"><input type="checkbox" id="evRem" /> <span>Evening reminder if under 5 focused minutes</span></label><input type="time" id="evTime" value="20:00" aria-label="Reminder time" /></div>
           </div>
         </div>
@@ -132,7 +132,7 @@
             <label class="tog"><input type="checkbox" id="wEye" /> <span>20-20-20 eye breaks</span></label>
             <label class="tog"><input type="checkbox" id="wSound" /> <span>Nudge sounds</span></label>
             <label class="tog"><input type="checkbox" id="wShowMirror" /> <span>Show camera mirror</span></label>
-            <label class="tog"><input type="checkbox" id="wLow" /> <span>Low power (2 Hz detection, no mirror, lighter flower)</span></label>
+            <div class="row perfRow"><label for="wPerf">Performance</label><select id="wPerf"><option value="auto">Auto</option><option value="high">High</option><option value="balanced">Balanced</option><option value="saver">Battery saver (potato)</option></select><span class="muted small" id="wPerfHint"></span></div>
             <div class="row evRow"><label class="tog"><input type="checkbox" id="wEvRem" /> <span>Evening reminder if under 5 focused minutes</span></label><input type="time" id="wEvTime" value="20:00" aria-label="Reminder time" /></div>
             <div class="row"><label>Count as away after <input id="wAway" type="number" min="10" max="600" value="30" /> seconds without a face</label></div>
           </div>

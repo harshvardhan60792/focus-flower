@@ -3,7 +3,7 @@ import { openWidget, widgetSupported } from '../widget.js';
 import { endBreak, startBreak } from './breaks.js';
 import { notify } from './chrome.js';
 import { endSession, logInterruption, persist, setAway, setCamera, setMeeting, togglePause } from './session.js';
-import { A, GOOD, NEUTRAL, S, clockText, currentTask, detectGap, focusClockText, growthNow, lowPower, offLabel, scoreNow, seedGrowth, statusKey, statusLabel, tasksDone } from './state.js';
+import { A, GOOD, NEUTRAL, S, clockText, currentTask, focusClockText, growthNow, offLabel, scoreNow, seedGrowth, statusKey, statusLabel, tasksDone } from './state.js';
 import { goalSec, todayFocused } from './today.js';
 import { $, REDUCED, clamp, setIcon, toast } from './ui.js';
 import { completeTask } from './work.js';
@@ -63,7 +63,6 @@ export function syncWidgetUi() {
 $('#popBtn').onclick = toggleWidget;
 // First time the user switches away: leave a hint (opening needs a click, so we can't auto-open).
 document.addEventListener('visibilitychange', () => {
-  A.detector?.setMinGap(detectGap()); A.detector?.setLowPower(lowPower());
   if (document.hidden) { persist(); if (S.active) S.hiddenOnce = true; return; }
   if (S.active && S.hiddenOnce && !S.tipShown && widgetSupported() && !A.widget) {
     S.tipShown = true;

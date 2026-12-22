@@ -1,3 +1,4 @@
+import { Q } from './quality.js';
 import { showBackupReminder } from './backup.js';
 // Home screen: Study / Work setup forms.
 import { Flower } from '../flower.js';
@@ -31,14 +32,14 @@ export function showHome() {
   setAccent(0);
   applyAppMode();
   Object.assign(scene, {
-    flower: scene.homeFlower || (scene.homeFlower = new Flower({ seed: 7, palette: 0, words: HOME_WORDS.study, petals: 7 })),
+    flower: scene.homeFlower || (scene.homeFlower = new Flower({ seed: 7, palette: 0, words: HOME_WORDS.study, petals: 7, density: 0.7 })),
     growth: 1, health: 1, bloom: 1, wilt: 0, targetWilt: 0, cx: () => (view.W > 860 ? view.W * 0.3 : view.W / 2), baseY: () => view.H * 1.02, scale: isMobile() ? 0.6 : 0.78, dim: isMobile() ? 0.4 : 0.75,
   });
   const topics = [...new Set(studySessions().map((s) => s.topic))];
   $('#topics').innerHTML = topics.map((t) => `<option value="${esc(t)}">`).join('');
   for (const k of ['focusMin', 'breakMin', 'rounds']) $('#' + k).value = settings[k];
   camChips.set(settings.useCam ? 'cam' : 'timer'); camSync();
-  for (const k of ['usePhone', 'eyeBreak', 'nudgeSound', 'lowPower', 'showMirror']) $('#' + k).checked = settings[k];
+  for (const k of ['usePhone', 'eyeBreak', 'nudgeSound', 'showMirror']) $('#' + k).checked = settings[k];
   syncShared();
   if (!$('#topic').value) $('#topic').value = settings.lastTopic || '';
   if (!$('#goal').value) $('#goal').value = settings.lastGoal || '';
@@ -65,7 +66,7 @@ function readStudy() {
     type: typeChips.get(), mode: modeChips.get(),
     focusMin: +$('#focusMin').value || 25, breakMin: +$('#breakMin').value || 5, rounds: +$('#rounds').value || 1,
     useCam: camChips.get() === 'cam', usePhone: $('#usePhone').checked, eyeBreak: $('#eyeBreak').checked, nudgeSound: $('#nudgeSound').checked,
-    lowPower: $('#lowPower').checked, showMirror: $('#showMirror').checked,
+    showMirror: $('#showMirror').checked,
   });
   settings.evening = { on: $('#evRem').checked, time: $('#evTime').value || '20:00' };
 }
@@ -108,11 +109,23 @@ export function updateWorkModeHint(v = wModeChips.get()) {
     pomodoro: 'Fixed blocks with breaks. Good for admin and tasks you keep putting off.',
   }[v];
 }
-// Settings shared by both forms (reminder, low power, mirror)
+// Performance: applies at once (it only changes how much is drawn / checked, never what is recorded)
+export function syncPerf() {
+  const note = settings.perf === 'auto' ? `Auto is using: ${Q.name}` : `Using: ${Q.name}`;
+  for (const id of ['perf', 'wPerf']) {
+    $('#' + id).value = settings.perf;
+    $('#' + id + 'Hint').textContent = note + (Q.p.phone ? '' : '. Phone detection is off at this level.');
+  }
+}
+for (const id of ['perf', 'wPerf']) $('#' + id).addEventListener('change', (e) => {
+  settings.perf = e.target.value; saveSettings(settings); Q.setMode(settings.perf); syncPerf();
+});
+Q.onChange(syncPerf);
+// Settings shared by both forms (reminder, performance, mirror)
 function syncShared() {
   $('#evRem').checked = $('#wEvRem').checked = settings.evening.on;
   $('#evTime').value = $('#wEvTime').value = settings.evening.time;
-  $('#lowPower').checked = $('#wLow').checked = settings.lowPower;
+  syncPerf();
   $('#showMirror').checked = $('#wShowMirror').checked = settings.showMirror;
 }
 
@@ -194,7 +207,7 @@ export function showWorkSetup() {
   wModeChips.set(w.timer); updateWorkModeHint(w.timer);
   $('#wFocusMin').value = w.focusMin; $('#wBreakMin').value = w.breakMin; $('#wRounds').value = w.rounds;
   wCamChips.set(w.useCam ? 'cam' : 'timer'); camSync(); $('#wUsePhone').checked = w.usePhone; $('#wSingle').checked = w.single;
-  $('#wEye').checked = w.eyeBreak; $('#wSound').checked = w.nudgeSound; $('#wAway').value = w.awaySec; $('#wLow').checked = settings.lowPower; $('#wShowMirror').checked = settings.showMirror;
+  $('#wEye').checked = w.eyeBreak; $('#wSound').checked = w.nudgeSound; $('#wAway').value = w.awaySec; $('#wShowMirror').checked = settings.showMirror;
   syncShared();
   if (!$('#wIntent').value) $('#wIntent').value = w.lastIntent || '';
   const qw = $('#quickWork');
@@ -223,7 +236,7 @@ function readWork() {
     useCam: wCamChips.get() === 'cam', usePhone: $('#wUsePhone').checked, single: $('#wSingle').checked,
     eyeBreak: $('#wEye').checked, nudgeSound: $('#wSound').checked, awaySec: +$('#wAway').value || 30,
   });
-  settings.lowPower = $('#wLow').checked; settings.showMirror = $('#wShowMirror').checked;
+  settings.showMirror = $('#wShowMirror').checked;
   settings.evening = { on: $('#wEvRem').checked, time: $('#wEvTime').value || '20:00' };
 }
 $('#setupWork').addEventListener('submit', (e) => {
