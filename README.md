@@ -6,7 +6,7 @@ and grows a particle flower whose petals are the points you recall at the end.
 ## Run
 1. Install Node.js 18 or newer.
 2. In this folder: `npm start` (installs, then opens http://localhost:5173).
-3. Allow the camera when the browser asks. Look at the screen for 3 seconds while it calibrates.
+3. Allow the camera when the browser asks (or pick **⏱ Timer only** above Start: no camera is ever opened). Look at the screen for 3 seconds while it calibrates.
 
 The two AI models (face + phone) are downloaded **once at install** (`npm install` runs `scripts/fetch-models.mjs` into `public/models/`) and served by the app itself, so at run time nothing is requested from other servers.
 The production build is an installable, **offline-capable PWA** (`npm run build && npm run preview`): after the first load the app, wasm and models work with no network.
@@ -113,3 +113,9 @@ Built to run in the background all day while you code, write, email and attend m
 - Focus returns to the opener after closing ?, break, gap card, end-of-day; Study / Work tabs use a roving tabindex (arrows, Home, End).
 - One duration format (`40s`, `45m`, `3h 15m`) and one locale-aware date format ("Mon, 21 Dec"). Widget: *Back to focus* during a break. After 17:00 the wrap-up and bloom offer *Done for today*.
 - Tests: `node tests/unit.mjs`, `npm run e2e` (new flows `round7`, `meeting`, `nextstep`), `npm run sim` (time-simulated work day + low camera coverage; needs `?debug` and a server).
+
+## Round 8: camera is a choice
+- **Home (Study and Work):** above Start, a 2-option control: **📷 Focus check (camera)** | **⏱ Timer only**, remembered per mode, with a one-line explanation. Timer only never calls `getUserMedia`; focus time is counted on trust. The Start button reads "Start timer".
+- **Mid-session switch:** camera icon in the HUD and in the pop-out widget, key **K** (listed in `?`). Off releases the webcam immediately (status "Timer only", grey dot); on runs "Preparing camera…" and calibration again. Camera coverage only counts time the camera was meant to be on, so switching to timer only adds no low-coverage warning.
+- In timer-only mode the ASCII mirror and energy meter are hidden, and break suggestions are time-based only.
+- First-run step 2 mentions Timer only.

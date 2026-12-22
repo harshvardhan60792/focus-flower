@@ -6,6 +6,18 @@ import { setIdleChrome } from './chrome.js';
 import { showResumeCard, startSession, startWorkSession } from './session.js';
 import { HOME_WORDS, scene, settings, view } from './state.js';
 import { $, $$, DAY, chipGroup, esc, isMobile, setAccent } from './ui.js';
+// Camera choice (Study + Work): "Focus check (camera)" or "Timer only", remembered per mode.
+const CAM_HINT = { cam: 'Notices when you leave or pick up your phone. Processed on this device only.', timer: 'No camera. Focus time is counted on trust.' };
+function camSync() {
+  const sc = camChips.get(), wc = wCamChips.get();
+  $('#camHint').textContent = CAM_HINT[sc]; $('#wcamHint').textContent = CAM_HINT[wc];
+  $('#startStudy').textContent = sc === 'cam' ? 'Start focusing' : 'Start timer';
+  $('#startWork').textContent = wc === 'cam' ? 'Start work session' : 'Start timer';
+}
+const camChanged = () => { camSync(); readStudy(); readWork(); saveSettings(settings); updateSummaries(); };
+export const camChips = chipGroup('cam', settings.useCam === false ? 'timer' : 'cam', camChanged);
+export const wCamChips = chipGroup('wcam', settings.work.useCam === false ? 'timer' : 'cam', camChanged);
+camSync();
 // ---------- HOME ----------
 export const typeChips = chipGroup('type', settings.type);
 export const modeChips = chipGroup('mode', settings.mode, updateModeHint);
@@ -25,7 +37,8 @@ export function showHome() {
   const topics = [...new Set(studySessions().map((s) => s.topic))];
   $('#topics').innerHTML = topics.map((t) => `<option value="${esc(t)}">`).join('');
   for (const k of ['focusMin', 'breakMin', 'rounds']) $('#' + k).value = settings[k];
-  for (const k of ['useCam', 'usePhone', 'eyeBreak', 'nudgeSound', 'lowPower', 'showMirror']) $('#' + k).checked = settings[k];
+  camChips.set(settings.useCam ? 'cam' : 'timer'); camSync();
+  for (const k of ['usePhone', 'eyeBreak', 'nudgeSound', 'lowPower', 'showMirror']) $('#' + k).checked = settings[k];
   syncShared();
   if (!$('#topic').value) $('#topic').value = settings.lastTopic || '';
   if (!$('#goal').value) $('#goal').value = settings.lastGoal || '';
@@ -51,7 +64,7 @@ function readStudy() {
   Object.assign(settings, {
     type: typeChips.get(), mode: modeChips.get(),
     focusMin: +$('#focusMin').value || 25, breakMin: +$('#breakMin').value || 5, rounds: +$('#rounds').value || 1,
-    useCam: $('#useCam').checked, usePhone: $('#usePhone').checked, eyeBreak: $('#eyeBreak').checked, nudgeSound: $('#nudgeSound').checked,
+    useCam: camChips.get() === 'cam', usePhone: $('#usePhone').checked, eyeBreak: $('#eyeBreak').checked, nudgeSound: $('#nudgeSound').checked,
     lowPower: $('#lowPower').checked, showMirror: $('#showMirror').checked,
   });
   settings.evening = { on: $('#evRem').checked, time: $('#evTime').value || '20:00' };
@@ -108,10 +121,10 @@ const TYPE_LABEL = { screen: 'screen', paper: 'paper', lecture: 'lecture', codin
 export function updateSummaries() {
   const n = (id, d) => +$(id).value || d;
   const pomo = (f, b, r) => `Pomodoro ${n(f, 25)}/${n(b, 5)} ×${n(r, 2)}`;
-  const study = [modeChips.get() === 'pomodoro' ? pomo('#focusMin', '#breakMin', '#rounds') : 'Flowtime', TYPE_LABEL[typeChips.get()], $('#useCam').checked ? 'webcam on' : 'webcam off'];
+  const study = [modeChips.get() === 'pomodoro' ? pomo('#focusMin', '#breakMin', '#rounds') : 'Flowtime', TYPE_LABEL[typeChips.get()], camChips.get() === 'cam' ? 'webcam on' : 'webcam off'];
   $('#optSumStudy').textContent = study.join(' · ');
   const wm = wModeChips.get();
-  const work = [wm === 'pomodoro' ? pomo('#wFocusMin', '#wBreakMin', '#wRounds') : wm === 'open' ? 'Open timer' : 'Flowtime', $('#wUseCam').checked ? 'webcam on' : 'webcam off'];
+  const work = [wm === 'pomodoro' ? pomo('#wFocusMin', '#wBreakMin', '#wRounds') : wm === 'open' ? 'Open timer' : 'Flowtime', wCamChips.get() === 'cam' ? 'webcam on' : 'webcam off'];
   if ($('#wSingle').checked) work.push('single screen');
   $('#optSumWork').textContent = work.join(' · ');
 }
@@ -180,7 +193,7 @@ export function showWorkSetup() {
   const w = settings.work;
   wModeChips.set(w.timer); updateWorkModeHint(w.timer);
   $('#wFocusMin').value = w.focusMin; $('#wBreakMin').value = w.breakMin; $('#wRounds').value = w.rounds;
-  $('#wUseCam').checked = w.useCam; $('#wUsePhone').checked = w.usePhone; $('#wSingle').checked = w.single;
+  wCamChips.set(w.useCam ? 'cam' : 'timer'); camSync(); $('#wUsePhone').checked = w.usePhone; $('#wSingle').checked = w.single;
   $('#wEye').checked = w.eyeBreak; $('#wSound').checked = w.nudgeSound; $('#wAway').value = w.awaySec; $('#wLow').checked = settings.lowPower; $('#wShowMirror').checked = settings.showMirror;
   syncShared();
   if (!$('#wIntent').value) $('#wIntent').value = w.lastIntent || '';
@@ -207,7 +220,7 @@ export function showWorkSetup() {
 function readWork() {
   Object.assign(settings.work, {
     timer: wModeChips.get(), focusMin: +$('#wFocusMin').value || 50, breakMin: +$('#wBreakMin').value || 10, rounds: +$('#wRounds').value || 4,
-    useCam: $('#wUseCam').checked, usePhone: $('#wUsePhone').checked, single: $('#wSingle').checked,
+    useCam: wCamChips.get() === 'cam', usePhone: $('#wUsePhone').checked, single: $('#wSingle').checked,
     eyeBreak: $('#wEye').checked, nudgeSound: $('#wSound').checked, awaySec: +$('#wAway').value || 30,
   });
   settings.lowPower = $('#wLow').checked; settings.showMirror = $('#wShowMirror').checked;

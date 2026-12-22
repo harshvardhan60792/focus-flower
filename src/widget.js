@@ -49,6 +49,7 @@ html, body { margin: 0; height: 100%; background: #07060b; color: #f6efe9; overf
 .w .btns button:hover:not(:disabled) { background: rgba(255,255,255,.12); }
 .w .btns button:disabled { opacity: .35; cursor: default; }
 .w .btns button.on { border-color: #b48cff; background: rgba(180,140,255,.22); }
+.w .btns button.cm.on { border-color: var(--muted); background: rgba(255,255,255,.1); color: var(--muted); }
 .w .btns button.pz.on { border-color: var(--warn); background: rgba(255,200,90,.16); }
 .w .btns .fin { background: var(--accent); color: #1a0710; border-color: transparent; }
 .w button:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
@@ -89,7 +90,7 @@ export async function openWidget({ model, actions, onClose }) {
     <div class="task" hidden><button class="tk" title="Mark current task done" aria-label="Mark current task done">${ICONS.done}</button><span class="tt"></span><small class="tc"></small></div>
     <div class="goal" title="Today's focus goal"><b>Today</b><div class="gbar"><i></i></div><span class="gt"></span></div>
     <button class="bf" hidden>Back to focus</button>
-    <div class="btns">${btn('pz', 'pause', 'Pause')}${btn('br', 'brk', 'Take a break')}${btn('mt', 'meet', 'Meeting (M)', true)}${btn('lu', 'away', 'Away / lunch (L)')}${btn('it', 'bolt', 'Log an interruption (I)', true)}${btn('fin', 'stop', 'Finish session')}</div>
+    <div class="btns">${btn('pz', 'pause', 'Pause')}${btn('br', 'brk', 'Take a break')}${btn('mt', 'meet', 'Meeting (M)', true)}${btn('lu', 'away', 'Away / lunch (L)')}${btn('cm', 'cam', 'Camera on: switch to timer only (K)')}${btn('it', 'bolt', 'Log an interruption (I)', true)}${btn('fin', 'stop', 'Finish session')}</div>
   </div>`;
   const q = (s) => doc.querySelector(s);
   const canvas = q('canvas'), c2 = canvas.getContext('2d');
@@ -142,6 +143,8 @@ export async function openWidget({ model, actions, onClose }) {
     q('.gt').textContent = `${fmtDur(m.goal.done)} / ${fmtDur(m.goal.target)}`;
     q('.gbar i').style.width = Math.round(Math.min(1, m.goal.done / Math.max(1, m.goal.target)) * 100) + '%';
     q('.br').disabled = m.isBreak;
+    q('.cm').innerHTML = m.cam ? ICONS.cam : ICONS.camoff; q('.cm').classList.toggle('on', !m.cam);
+    q('.cm').title = q('.cm').ariaLabel = m.cam ? 'Camera on: switch to timer only (K)' : 'Timer only: turn the camera on (K)';
     update.m = m;
   }
 
@@ -169,6 +172,7 @@ export async function openWidget({ model, actions, onClose }) {
   q('.tk').onclick = () => { actions.completeTask(); update(); };
   q('.mt').onclick = () => { actions.toggleMeeting(); update(); };
   q('.it').onclick = () => { actions.interrupt(); update(); };
+  q('.cm').onclick = () => { actions.toggleCamera(); update(); };
   q('.lu').onclick = () => { actions.toggleAway(); update(); };
   q('.fin').onclick = () => { actions.finish(); pip.close(); };
 

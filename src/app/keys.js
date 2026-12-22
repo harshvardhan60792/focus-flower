@@ -7,7 +7,7 @@ import { $, anyModalOpen, closeModal, openModal } from './ui.js';
 const GROUPS = [
   ['Anywhere', [['N', 'New session, last topic prefilled'], ['?', 'Show this help'], ['Esc', 'Close a dialog']]],
   ['Home', [['Enter', 'Start (from the main field)']]],
-  ['In a session', [['Space', 'Pause / resume'], ['B', 'Take a break'], ['L', 'Away / lunch'], ['W', 'Pop-out widget'], ['C', 'Show / hide camera mirror']]],
+  ['In a session', [['Space', 'Pause / resume'], ['B', 'Take a break'], ['L', 'Away / lunch'], ['W', 'Pop-out widget'], ['C', 'Show / hide camera mirror'], ['K', 'Camera on / off (Timer only)']]],
   ['Work sessions', [['M', 'Meeting mode'], ['I', 'Log an interruption'], ['D', 'Mark current task done']]],
 ];
 $('#keyGrid').innerHTML = GROUPS.map(([h, rows]) => `<h4>${h}</h4><dl>${rows.map(([k, d]) => `<dt><kbd>${k}</kbd></dt><dd>${d}</dd>`).join('')}</dl>`).join('');

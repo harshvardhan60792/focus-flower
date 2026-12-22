@@ -22,6 +22,11 @@ if (typeof ResizeObserver === 'function') new ResizeObserver(refit).observe(hudE
 addEventListener('resize', refit);
 // "Show camera mirror" (a setting, off by default): the ASCII mirror is only drawn while it is visible.
 export const syncMirror = () => $('#mirrorBox').classList.toggle('hidden', !(S.active && S.cam && settings.showMirror && !lowPower()));
+export function setCamIcon() {
+  const on = !!S.cam;
+  setIcon($('#camBtn'), on ? 'cam' : 'camoff', on ? 'Camera on: switch to timer only (K)' : 'Timer only: turn the camera on (K)');
+  $('#camBtn').classList.toggle('on', !on);
+}
 export function setBreakIcon() { setIcon($('#breakBtn'), 'brk', S.mode === 'pomodoro' ? 'Break now (B)' : 'Take a break (B)'); }
 export function setPauseIcon() { setIcon($('#pauseBtn'), S.paused ? 'play' : 'pause', S.paused ? 'Resume (Space)' : 'Pause (Space)'); $('#pauseBtn').classList.toggle('on', !!S.paused); }
 export function setNoiseIcon() { setIcon($('#noiseBtn'), 'noise', S.noise ? 'Pink noise: on' : 'Pink noise'); $('#noiseBtn').classList.toggle('on', !!S.noise); }
@@ -163,7 +168,7 @@ export async function bootSession(resumed) {
   $('#growLbl').textContent = work ? 'tasks done' : 'grown';
   $('#endBtn').textContent = work ? 'Finish & wrap up' : 'Finish & recall';
   setBreakIcon(); S.noise = false; setNoiseIcon(); setPauseIcon(); setMeetIcon(); setAwayIcon();
-  syncMirror();
+  syncMirror(); setCamIcon();
   $('#gapCard').classList.add('hidden');
   if (S.gap) showGapCard();
   $('#overlay').classList.add('hidden');
@@ -331,6 +336,25 @@ export function togglePause() {
   refresh(); A.widget?.update();
 }
 $('#pauseBtn').onclick = togglePause;
+// Mid-session camera switch: off releases the webcam light at once and counts time on trust; on runs the normal prepare + calibrate flow.
+export async function setCamera(on = !S.cam) {
+  if (!S.active || on === !!S.cam) return;
+  if (on) {
+    S.cam = true; S.camUserOff = false; S.camAtStart = true; S.busy = false; S.retrying = false;
+    if (!S.meeting) { S.state = 'calibrating'; S.lastDetectAt = Date.now(); }
+    toast('Camera on: calibrating…', 1800);
+    syncMirror(); setCamIcon(); refresh(); A.widget?.update(); persist();
+    await startCamera();
+  } else {
+    S.cam = false; S.camUserOff = true; S.busy = false; S.camReadyAt = null; S.fatigue = 0; S.tiredT = 0;
+    A.detector?.stop(); setPrep(0);
+    if (!S.meeting) S.state = 'off';
+    hideNudge();
+    toast('Timer only: camera off, time counts on trust.', 2200);
+    syncMirror(); setCamIcon(); refresh(); A.widget?.update(); persist();
+  }
+}
+$('#camBtn').onclick = () => setCamera();
 $('#breakBtn').onclick = () => startBreak();
 $('#noiseBtn').onclick = () => { S.noise = !S.noise; setNoise(S.noise); setNoiseIcon(); };
 $('#endBtn').onclick = () => endSession();
@@ -339,6 +363,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Space') { if (e.target === document.body) { e.preventDefault(); $('#pauseBtn').click(); } }
   else if (e.ctrlKey || e.metaKey || e.altKey) return;
   else if (e.code === 'KeyW') toggleWidget();
+  else if (e.code === 'KeyK') setCamera();
   else if (e.code === 'KeyM') setMeeting();
   else if (e.code === 'KeyL') setAway();
   else if (e.code === 'KeyI') logInterruption();
@@ -448,7 +473,7 @@ function handleBusyCamera(det, now) {
 
 // Fatigue-aware break suggestion (eyes closing / yawns for 20 s, or 90 min of Flowtime).
 function checkTiredness(dt, now) {
-  if (S.fatigue > 0.5) S.tiredT += dt; else S.tiredT = Math.max(0, S.tiredT - dt);
+  if (S.cam && S.fatigue > 0.5) S.tiredT += dt; else S.tiredT = Math.max(0, S.tiredT - dt);
   const longFlow = S.kind !== 'work' && S.mode === 'flowtime' && (now - S.phaseStart) > 90 * 60000;
   if (S.tiredOffered || !(S.tiredT > 20 || longFlow) || S.cur) return;
   S.tiredOffered = true;
@@ -529,10 +554,10 @@ export function account(dt, state) {
     if (state === 'meeting') S.meetingSec += dt; else if (state === 'lunch') S.lunchSec += dt; else S.interruptedSec += dt;
     if (S.cur) { closeEvent(); hideNudge(); }
     S.state = state; S.sinceSuggest += state === 'interrupted' ? dt : 0;
-    if (state === 'interrupted' && S.camAtStart) { S.camSec = (S.camSec || 0) + dt; S.trackedSec = (S.trackedSec || 0) + dt; }
+    if (state === 'interrupted' && S.camAtStart && !S.camUserOff) { S.camSec = (S.camSec || 0) + dt; S.trackedSec = (S.trackedSec || 0) + dt; }
     return;
   }
-  if (S.camAtStart) {                                       // camera coverage: how much of the session had a real reading
+  if (S.camAtStart && !S.camUserOff) {                      // camera coverage (not while you chose Timer only): how much of the session had a real reading
     S.camSec = (S.camSec || 0) + dt;
     if (S.cam && !UNTRACKED.has(state)) S.trackedSec = (S.trackedSec || 0) + dt;
   }

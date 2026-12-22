@@ -73,7 +73,6 @@
             <label>Rounds <input id="rounds" type="number" min="1" max="8" value="2" /></label>
           </div>
           <div class="toggles">
-            <label class="tog"><input type="checkbox" id="useCam" checked /> <span>Webcam focus check</span></label>
             <label class="tog"><input type="checkbox" id="usePhone" checked /> <span>Phone detection</span></label>
             <label class="tog"><input type="checkbox" id="eyeBreak" checked /> <span>20-20-20 eye breaks</span></label>
             <label class="tog"><input type="checkbox" id="nudgeSound" checked /> <span>Nudge sounds</span></label>
@@ -84,7 +83,14 @@
         </div>
       </details>
       <p class="hint">🔒 Your video never leaves this device and is never recorded. Everything works offline once installed.</p>
-      <button class="primary big" type="submit">Start focusing</button>
+      <div class="camChoice">
+        <div class="chips seg" data-name="cam" role="group" aria-label="Camera">
+          <button type="button" data-v="cam" class="on" title="Use the webcam to notice when you drift">📷 Focus check (camera)</button>
+          <button type="button" data-v="timer" title="Plain timer, no camera">⏱ Timer only</button>
+        </div>
+        <p class="hint camHint" id="camHint" aria-live="polite"></p>
+      </div>
+      <button class="primary big" type="submit" id="startStudy">Start focusing</button>
     </form>
 
     <form id="setupWork" class="panel hidden" role="tabpanel" aria-labelledby="tabWork">
@@ -121,7 +127,6 @@
             <label>Rounds <input id="wRounds" type="number" min="1" max="12" value="4" /></label>
           </div>
           <div class="toggles">
-            <label class="tog"><input type="checkbox" id="wUseCam" checked /> <span>Webcam presence check</span></label>
             <label class="tog"><input type="checkbox" id="wUsePhone" /> <span>Phone detection</span></label>
             <label class="tog"><input type="checkbox" id="wSingle" /> <span>Single screen: flag looking away</span></label>
             <label class="tog"><input type="checkbox" id="wEye" /> <span>20-20-20 eye breaks</span></label>
@@ -134,7 +139,14 @@
         </div>
       </details>
       <p class="hint">Press <b>?</b> for all keyboard shortcuts. 🔒 Your video never leaves this device.</p>
-      <button class="primary big" type="submit">Start work session</button>
+      <div class="camChoice">
+        <div class="chips seg" data-name="wcam" role="group" aria-label="Camera">
+          <button type="button" data-v="cam" class="on" title="Use the webcam to notice when you drift">📷 Focus check (camera)</button>
+          <button type="button" data-v="timer" title="Plain timer, no camera">⏱ Timer only</button>
+        </div>
+        <p class="hint camHint" id="wcamHint" aria-live="polite"></p>
+      </div>
+      <button class="primary big" type="submit" id="startWork">Start work session</button>
     </form>
     </div>
   </section>
@@ -162,6 +174,7 @@
             <button id="awayBtn" class="icoBtn" data-ico="away" data-label="Away / lunch: releases the camera, not counted (L)"></button>
             <button id="meetBtn" class="icoBtn workOnly hidden" data-ico="meet" data-label="Meeting mode (M)"></button>
             <button id="intBtn" class="icoBtn workOnly hidden" data-ico="bolt" data-label="Log an interruption (I)"></button>
+            <button id="camBtn" class="icoBtn" data-ico="cam" data-label="Turn the camera off (K)"></button>
             <button id="noiseBtn" class="icoBtn" data-ico="noise" data-label="Pink noise"></button>
             <button id="popBtn" class="icoBtn" data-ico="popout" data-label="Always-on-top mini widget (W)"></button>
           </div>
@@ -404,6 +417,7 @@
         <h3>Your webcam keeps watch, privately</h3>
         <ul class="obList">
           <li><b>On this device only.</b> Video is never recorded, saved or uploaded.</li>
+          <li><b>Don't want the camera?</b> Pick <b>⏱ Timer only</b> above Start. You can also switch it on or off mid-session (key K).</li>
           <li><b>The flower grows only while you're focused.</b> Look away or leave and it greys out and waits.</li>
           <li><b>Pop-out widget (key W)</b> keeps the flower and timer on top while you work in other apps.</li>
         </ul>

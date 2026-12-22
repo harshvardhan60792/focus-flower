@@ -27,7 +27,7 @@ export const view = { W: 0, H: 0 };
 
 export const STATUS_TEXT = {
   focused: 'Focused', away: 'Away from desk', phone: 'Phone in hand', lookingAway: 'Looking away',
-  sleepy: 'Eyes closing', calibrating: 'Calibrating: look at your screen', off: 'Camera off: honour mode', paused: 'Paused',
+  sleepy: 'Eyes closing', calibrating: 'Calibrating: look at your screen', off: 'Timer only', paused: 'Paused',
   unknown: 'Camera not responding', camBusy: 'Camera busy / in a meeting', break: 'On a break',
   meeting: 'In a meeting (not flagged)', interrupted: 'Interrupted (not counted)', lunch: 'Away / lunch (not counted)',
 };

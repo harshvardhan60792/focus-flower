@@ -10,6 +10,7 @@ export const ICONS = {
   noise: '<svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" /></svg>',
   popout: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5" /><rect x="12" y="12" width="6" height="4" rx="1" /></svg>',
   cam: '<svg viewBox="0 0 24 24"><rect x="3" y="6.5" width="12.5" height="11" rx="2.5" /><path d="M15.5 11l5-3v8l-5-3" /></svg>',
+  camoff: '<svg viewBox="0 0 24 24"><rect x="3" y="6.5" width="12.5" height="11" rx="2.5" /><path d="M15.5 11l5-3v8l-5-3M3 3l18 18" /></svg>',
   save: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" /></svg>',
   stop: '<svg viewBox="0 0 24 24"><path d="M6 4v17M6 5h11l-2.5 4 2.5 4H6" /></svg>',
 };

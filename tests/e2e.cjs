@@ -7,6 +7,7 @@ const BASE = (process.env.BASE_URL || 'http://localhost:5182').replace(/\/$/, ''
 const DIR = process.env.CLIP_DIR || '/tmp/claude-0/s/524319005839/scratchpad/face';
 const FACE = process.env.FACE_Y4M || DIR + '/face.y4m', EMPTY = process.env.EMPTY_Y4M || DIR + '/empty.y4m';
 const URL = BASE + '/?debug';
+const SHOTS = process.env.SHOTS || '/tmp/claude-0/s/524319005839/scratchpad/r8';
 const fails = [];
 let section = '';
 const check = (name, ok, detail = '') => {
@@ -28,7 +29,7 @@ async function launch(clip = FACE, { viewport = { width: 1280, height: 800 }, on
   page.on('dialog', (d) => d.accept());
   return { browser, ctx, page, errs, ext };
 }
-const noCam = async (page) => { if (!(await page.evaluate(() => document.querySelector('#optStudy').open))) await page.click('#optStudy summary'); await page.uncheck('#useCam'); };
+const noCam = async (page) => { await page.click('#setup .camChoice [data-v=timer]'); };
 const S = (page, fn) => page.evaluate(fn);
 const visible = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); return !!e && !e.classList.contains('hidden') && e.offsetParent !== null; }, sel);
 const shown = (page, sel) => page.evaluate((x) => !document.querySelector(x).classList.contains('hidden'), sel);   // fixed-position modals have no offsetParent
@@ -298,7 +299,7 @@ async function onboardFlow() {
   await page.goto(URL); await sleep(900);
   await page.click('#obMode [data-v=work]'); await page.click('#obSub [data-v=pomodoro]');
   await page.click('#obNext'); await sleep(150);
-  check('step 2 (privacy / widget)', /2 of 3/i.test(await page.innerText('#onboard')) && /widget/i.test(await page.innerText('#onboard')));
+  check('step 2 (privacy / widget)', /2 of 3/i.test(await page.innerText('#onboard')) && /widget/i.test(await page.innerText('#onboard')) && /Timer only/.test(await page.innerText('#onboard')));
   await page.click('#obNext'); await sleep(250);
   check('step 3 (petals)', /3 of 3/i.test(await page.innerText('#onboard')) && /petal/i.test(await page.innerText('#onboard')));
   await page.click('#obNext'); await sleep(250);
@@ -318,11 +319,11 @@ async function optionsFlow() {
   check('only main field + Start visible', (await visible(page, '#topic')) && !(await page.locator('#focusMin').isVisible()) && !(await page.locator('#goal').isVisible()));
   const sum = await page.innerText('#optSumStudy');
   check('one-line summary of choices', /Pomodoro 25\/5 ×2/.test(sum) && /webcam on/.test(sum), sum);
-  await page.click('#optStudy summary'); await page.fill('#focusMin', '30'); await page.click('#useCam'); await sleep(150);
+  await page.click('#optStudy summary'); await page.fill('#focusMin', '30'); await page.click('#setup .camChoice [data-v=timer]'); await sleep(150);
   const sum2 = await page.innerText('#optSumStudy');
   check('summary updates live', /Pomodoro 30\/5 ×2/.test(sum2) && /webcam off/.test(sum2), sum2);
   await page.reload(); await sleep(800);
-  check('options remembered after reload', (await page.inputValue('#focusMin')) === '30' && !(await page.isChecked('#useCam')) && /webcam off/.test(await page.innerText('#optSumStudy')));
+  check('options remembered after reload', (await page.inputValue('#focusMin')) === '30' && (await page.locator('#setup .camChoice [data-v=timer]').getAttribute('class')) === 'on' && /webcam off/.test(await page.innerText('#optSumStudy')));
   await page.fill('#topic', 'Enter to start'); await page.press('#topic', 'Enter'); await sleep(600);
   check('Enter in the main field starts the session', (await screenOf(page)) === 'session' && (await page.evaluate(() => __ff.S.topic)) === 'Enter to start');
   const labels = await page.evaluate(() => [...document.querySelectorAll('.icoBtn')].map((b) => b.getAttribute('aria-label') + '|' + b.title));
@@ -563,9 +564,69 @@ async function nextStepFlow() {
   await browser.close();
 }
 
+async function camFlow() {
+  section = 'camera';
+  const { browser, ctx, page, errs } = await launch(FACE);
+  await ctx.addInitScript(() => {
+    window.__gum = 0; window.__streams = [];
+    const md = navigator.mediaDevices, orig = md.getUserMedia.bind(md);
+    md.getUserMedia = async (c) => { window.__gum++; const st = await orig(c); window.__streams.push(st); return st; };
+    // fake Document Picture-in-Picture: an iframe stands in for the pop-out window
+    window.documentPictureInPicture = { requestWindow: async () => {
+      const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;left:0;top:0;width:260px;height:340px;opacity:0;pointer-events:none'; document.body.appendChild(f);
+      const w = f.contentWindow; w.close = () => { w.dispatchEvent(new Event('pagehide')); f.remove(); }; return w; } };
+  });
+  await page.goto(URL); await sleep(800);
+  const segs = await page.locator('#setup .camChoice button').allInnerTexts();
+  check('Study home: 2-option camera control above Start', segs.length === 2 && /Focus check/.test(segs[0]) && /Timer only/.test(segs[1]), segs.join('|'));
+  check('camera hint (camera)', /Processed on this device only/.test(await page.innerText('#camHint')));
+  await page.click('#setup .camChoice [data-v=timer]');
+  check('camera hint (timer)', /counted on trust/.test(await page.innerText('#camHint')) && /Start timer/.test(await page.innerText('#startStudy')));
+  await page.click('[data-v=work]'); await sleep(200);
+  check('Work home has the control too', (await visible(page, '#setupWork .camChoice')));
+  await page.click('#setupWork .camChoice [data-v=timer]'); await page.click('[data-v=study]');
+  await page.fill('#topic', 'Timer only'); await page.click('#setup button[type=submit]'); await sleep(2500);
+  check('Timer only: no getUserMedia call', (await page.evaluate(() => window.__gum)) === 0);
+  check('Timer only status + HUD button', /Timer only/.test(await page.innerText('#status')) && (await page.getAttribute('#camBtn', 'aria-label')).includes('turn the camera on'));
+  check('mirror hidden and time counts', !(await visible(page, '#mirrorBox')) && (await page.evaluate(() => __ff.S.focused)) > 1);
+  await page.screenshot({ path: SHOTS + '/session-timeronly.png' }).catch(() => {});
+  await page.keyboard.press('KeyK');
+  await page.waitForSelector('#prep:not(.hidden)', { timeout: 8000 }).catch(() => {});
+  check('K turns the camera on: Preparing camera', (await page.evaluate(() => window.__gum)) === 1 && (await page.evaluate(() => __ff.S.cam)));
+  check('reaches Focused with the fake face', await waitState(page, 'focused'), await page.evaluate(() => __ff.S.state));
+  check('camera tracks live', await page.evaluate(() => window.__streams[0].getTracks().every((t) => t.readyState === 'live')));
+  // widget button
+  await page.evaluate(() => document.querySelector('#popBtn').click()); await sleep(800);
+  const wOk = await page.evaluate(() => !!__ff.widget);
+  check('widget opens (fake PiP)', wOk);
+  if (wOk) {
+    await page.evaluate(() => __ff.widget.win.document.querySelector('.cm').click()); await sleep(500);
+    check('widget camera button turns camera off: tracks ended', await page.evaluate(() => !__ff.S.cam && window.__streams.every((st) => st.getTracks().every((t) => t.readyState === 'ended'))));
+    check('widget shows Timer only (grey)', await page.evaluate(() => { const st = __ff.widget.win.document.querySelector('.st'); return st.classList.contains('off') && /Timer only/.test(st.textContent); }));
+    await page.evaluate(() => __ff.widget.win.document.querySelector('.cm').click()); await sleep(600);
+    check('widget turns it on again', await page.evaluate(() => __ff.S.cam && window.__gum === 2));
+    check('focused again', await waitState(page, 'focused'));
+    await page.evaluate(() => __ff.widget.close()); await sleep(300);
+  }
+  await page.click('#camBtn'); await sleep(600);
+  check('HUD button turns camera off, tracks ended', await page.evaluate(() => !__ff.S.cam && window.__streams.every((st) => st.getTracks().every((t) => t.readyState === 'ended'))));
+  check('status Timer only after turning off', /Timer only/.test(await page.innerText('#status')) && (await page.getAttribute('#status', 'class')).includes('off'));
+  await sleep(1500);
+  const cov = await page.evaluate(() => ({ cam: __ff.S.camSec, tr: __ff.S.trackedSec }));
+  await sleep(3000);
+  const cov2 = await page.evaluate(() => ({ cam: __ff.S.camSec, tr: __ff.S.trackedSec }));
+  check('coverage does not count timer-only time', cov2.cam - cov.cam < 0.5, JSON.stringify([cov, cov2]));
+  await page.click('#endBtn'); await sleep(500);
+  await page.fill('#recallText', 'a\nb'); await page.click('#recallDone'); await sleep(800);
+  const reflect = await page.evaluate(() => document.querySelector('#summary')?.innerText || '');
+  check('no low-coverage warning', !/coverage|camera saw/i.test(reflect), reflect.slice(0, 200));
+  await browser.close();
+  check('no page errors', errs.length === 0, errs.join(' | '));
+}
+
 (async () => {
   const only = process.argv[2];
-  const flows = { study: studyFlow, work: workFlow, resume: resumeFlow, gap: gapFlow, away: awayFlow, data: dataFlow, onboarding: onboardFlow, options: optionsFlow, keys: keysFlow, break: breakFlow, layout: layoutFlow, eod: eodFlow, share: shareFlow, round7: round7Flow, meeting: meetingFlow, nextstep: nextStepFlow, ...(process.env.OFFLINE ? { offline: offlineFlow } : {}) };
+  const flows = { study: studyFlow, work: workFlow, resume: resumeFlow, gap: gapFlow, away: awayFlow, data: dataFlow, onboarding: onboardFlow, options: optionsFlow, keys: keysFlow, break: breakFlow, layout: layoutFlow, eod: eodFlow, share: shareFlow, round7: round7Flow, meeting: meetingFlow, nextstep: nextStepFlow, camera: camFlow, ...(process.env.OFFLINE ? { offline: offlineFlow } : {}) };
   for (const [k, fn] of Object.entries(flows)) {
     if (only && only !== k) continue;
     try { await fn(); } catch (e) { fails.push(`${k}: threw ${e.message}`); console.log(` FAIL ${k} threw`, e.stack.split('\n').slice(0, 4).join(' | ')); }

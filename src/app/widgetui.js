@@ -2,14 +2,14 @@
 import { openWidget, widgetSupported } from '../widget.js';
 import { endBreak, startBreak } from './breaks.js';
 import { notify } from './chrome.js';
-import { endSession, logInterruption, persist, setAway, setMeeting, togglePause } from './session.js';
+import { endSession, logInterruption, persist, setAway, setCamera, setMeeting, togglePause } from './session.js';
 import { A, GOOD, NEUTRAL, S, clockText, currentTask, detectGap, focusClockText, growthNow, lowPower, offLabel, scoreNow, seedGrowth, statusKey, statusLabel, tasksDone } from './state.js';
 import { goalSec, todayFocused } from './today.js';
 import { $, REDUCED, clamp, setIcon, toast } from './ui.js';
 import { completeTask } from './work.js';
 // ----- pop-out A.widget (Document Picture-in-Picture) -----
 export const widgetActions = {
-  togglePause,
+  togglePause, toggleCamera: () => setCamera(),
   takeBreak: () => startBreak(), endBreak: () => endBreak(),
   completeTask, toggleMeeting: () => setMeeting(), toggleAway: () => setAway(), interrupt: () => logInterruption(),
   finish: () => {
@@ -30,7 +30,7 @@ export function widgetModel() {
     away: !!S.meeting && S.offKind === 'lunch', offBusy: !!S.meeting, reduced: REDUCED,
     goal: { done: todayFocused(), target: goalSec() },
     phaseLabel: brk ? 'Break' : S.meeting ? offLabel() : (S.mode === 'pomodoro' ? 'Focus' : work && S.mode === 'open' ? 'Open' : 'Flow'), isBreak: brk,
-    clock: clockText(), state: k, statusText: statusLabel(k), paused: S.paused,
+    cam: !!S.cam, clock: clockText(), state: k, statusText: statusLabel(k), paused: S.paused,
     note: S.meeting ? `Focus clock paused at ${focusClockText()}` : '',
     score: scoreNow(), grown: Math.round(clamp(S.focused / S.target) * 100),
     seed: S.seed, palette: S.palette, growth: seedGrowth(growthNow()),
