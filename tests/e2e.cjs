@@ -7,7 +7,7 @@ const BASE = (process.env.BASE_URL || 'http://localhost:5182').replace(/\/$/, ''
 const DIR = process.env.CLIP_DIR || '/tmp/claude-0/s/524319005839/scratchpad/face';
 const FACE = process.env.FACE_Y4M || DIR + '/face.y4m', EMPTY = process.env.EMPTY_Y4M || DIR + '/empty.y4m';
 const URL = BASE + '/?debug';
-const SHOTS = process.env.SHOTS || '/tmp/claude-0/s/524319005839/scratchpad/r8';
+const SHOTS = process.env.SHOTS || '/tmp/claude-0/s/524319005839/scratchpad/r10';
 const fails = [];
 let section = '';
 const check = (name, ok, detail = '') => {
@@ -283,31 +283,190 @@ const seedLS = (page, key, val) => page.evaluate(([k, v]) => localStorage.setIte
 const workSeed = (id, topic, h, tasks, extra = {}) => { const st = new Date(); st.setHours(h, 0, 0, 0); return { id, kind: 'work', topic, date: st.getTime(), end: st.getTime() + 2400e3, type: 'work', mode: 'open', focused: 2000, total: 2400, meeting: 200, away: 0, score: 100, tasks, interruptions: [], notes: 'Reviewed the PR', nextStep: '', points: ['Reviewed the PR'], palette: 1, seed: 5, growth: 0.8, stage: 0, reviews: [], ...extra }; };
 const pngSize = (buf) => ({ sig: buf.slice(1, 4).toString('ascii'), w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) });
 
-async function onboardFlow() {
-  section = 'onboarding';
+const tourStep = (page) => page.evaluate(() => (document.querySelector('#tour').classList.contains('hidden') ? null : document.querySelector('#tour').dataset.step));
+const onStep = async (page, id) => { try { await page.waitForFunction((x) => document.querySelector('#tour').dataset.step === x && !document.querySelector('#tour').classList.contains('hidden'), id, { timeout: 6000 }); await sleep(350); return true; } catch { return false; } };
+const dataKeys = (page) => page.evaluate(() => ['focusflower.sessions.v1', 'focusflower.live.v1', 'focusflower.reviews.v1', 'focusflower.autobackup.v1'].filter((k) => localStorage.getItem(k) !== null));
+// the tip card must be fully on screen and must not cover the control it points at
+const placed = (page, sel) => page.evaluate((s) => {
+  const c = document.querySelector('.tourCard').getBoundingClientRect(), t = s && document.querySelector(s).getBoundingClientRect();
+  const on = c.left >= 0 && c.top >= 0 && c.right <= innerWidth + 1 && c.bottom <= innerHeight + 1;
+  return on && (!t || c.right <= t.left || c.left >= t.right || c.bottom <= t.top || c.top >= t.bottom) ? true : JSON.stringify({ c, t });
+}, sel);
+
+async function runTour(page, tag, mode) {
+  const shot = (n) => page.screenshot({ path: `${SHOTS}/tour-${tag}-${n}.png` });
+  const act = async (id, sel, hit, shotName = id) => {
+    const ok = await onStep(page, id);
+    check(`${tag}: step ${id}`, ok, await tourStep(page));
+    if (sel !== undefined) { const p = await placed(page, sel); check(`${tag}: ${id} tip placed`, p === true, p); }
+    await shot(shotName);
+    if (hit) await hit();
+  };
+  const next = () => page.click('#tourNext');
+  const W = mode === 'work';
+  await act('mode', '#modeSwitch', () => page.click(`#modeSwitch [data-v=${mode}]`));
+  const field = W ? '#wIntent' : '#topic';
+  await act('field', field, async () => { await page.fill(field, 'Tour topic'); await page.press(field, 'Enter'); });
+  check(`${tag}: Enter in the field did not start a session`, (await screenOf(page)) === 'home');
+  await act('camera', W ? '#setupWork .camChoice' : '#setup .camChoice', () => page.click(`${W ? '#setupWork' : '#setup'} .camChoice [data-v=timer]`));
+  await act('options', W ? '#optWork summary' : '#optStudy summary', () => page.click(W ? '#optWork summary' : '#optStudy summary'));
+  await act('start', W ? '#startWork' : '#startStudy', () => page.click(W ? '#startWork' : '#startStudy'));
+  await act('status', '#status', next);
+  await sleep(4000);
+  check(`${tag}: demo is fast-forwarded`, (await page.evaluate(() => __ff.S.demo && __ff.S.focused)) > 100);
+  await act('flower', undefined, next);
+  await act('pause', '#pauseBtn', () => page.click('#pauseBtn'));
+  await act('tools', '#hud .controls', next);
+  await act('finish', '#endBtn', () => page.click('#endBtn'));
+  const ta = W ? '#wrapDone' : '#recallText';
+  await act('recall', ta, async () => { await page.fill(ta, 'alpha point\nbeta point'); await next(); });
+  await act('done', W ? '#wrapSave' : '#recallDone', () => page.click(W ? '#wrapSave' : '#recallDone'));
+  if (!W) await act('plant', '#saveBtn', () => page.click('#saveBtn'));
+  await act('bloom', undefined, next);
+  await act('garden', 'header [data-go=garden]', () => page.click('header [data-go=garden]'));
+  await act('today', 'header [data-go=today]', () => page.click('header [data-go=today]'));
+  await act('help', '#helpNav', () => page.keyboard.press('?'));
+  await act('sheet', undefined, next);
+  await act('settings', undefined, next);
+  await sleep(300);
+}
+
+async function tutorialFlow() {
+  section = 'tutorial';
   let { browser, page, errs } = await launch(FACE, { onboard: true });
   await page.goto(URL); await sleep(900);
-  check('first visit shows the walkthrough', await shown(page, '#onboard'));
-  check('step 1 of 3', /1 of 3/i.test(await page.innerText('#onboard')));
-  await page.click('#obSkip'); await sleep(200);
-  check('skip hides it and remembers', !(await shown(page, '#onboard')) && (await page.evaluate(() => localStorage.getItem('ff.onboardDone'))) === '1');
-  await page.reload(); await sleep(800);
-  check('not shown again after reload', !(await shown(page, '#onboard')));
+  check('first visit starts the tutorial', (await tourStep(page)) === 'mode');
+  check('Skip visible', await page.locator('#tourSkip').isVisible());
+  await page.click('#tourSkip'); await sleep(200);
+  check('skip hides it and remembers', (await tourStep(page)) === null && (await page.evaluate(() => localStorage.getItem('ff.tutorial'))) === 'skipped');
+  await page.reload(); await sleep(900);
+  check('not shown again after reload', (await tourStep(page)) === null);
+  // replay from Options, Back / Next by keyboard, Esc
+  await page.click('#optStudy summary'); await page.click('#setup .replayTour'); await sleep(300);
+  check('replay from Options', (await tourStep(page)) === 'mode');
+  await page.keyboard.press('Enter'); await onStep(page, 'field');
+  check('keyboard: Enter on Next advances', (await tourStep(page)) === 'field');
+  await page.click('#tourBack'); await sleep(200);
+  check('Back goes back', (await tourStep(page)) === 'mode');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Tab');
+  check('Tab stays inside tip / highlighted control', await page.evaluate(() => !!document.activeElement.closest('.tourCard, #modeSwitch')));
+  await page.keyboard.press('n'); await page.keyboard.press('Escape'); await sleep(200);
+  check('Esc skips', (await tourStep(page)) === null);
+  // replay from the ? sheet, skip in the middle of the demo session: nothing kept
+  await page.click('#helpNav'); await page.click('#keysTour'); await sleep(300);
+  check('replay from ? sheet', (await tourStep(page)) === 'mode');
+  for (const id of ['mode', 'field', 'camera', 'options', 'start']) { await onStep(page, id); await page.click('#tourNext'); }
+  await onStep(page, 'status');
+  check('"Do it for me" reaches the demo session', (await screenOf(page)) === 'session' && (await page.evaluate(() => __ff.S.demo)));
+  await page.click('#tourSkip'); await sleep(400);
+  check('skip mid-demo ends the session', (await screenOf(page)) === 'home' && !(await page.evaluate(() => __ff.S.active)) && !(await visible(page, '#resumeCard')));
+  check('no data saved (skip)', (await dataKeys(page)).length === 0, (await dataKeys(page)).join());
   check('no page errors (skip)', errs.length === 0, errs.join(' | '));
   await browser.close();
-  ({ browser, page, errs } = await launch(FACE, { onboard: true }));
-  await page.goto(URL); await sleep(900);
-  await page.click('#obMode [data-v=work]'); await page.click('#obSub [data-v=pomodoro]');
-  await page.click('#obNext'); await sleep(150);
-  check('step 2 (privacy / widget)', /2 of 3/i.test(await page.innerText('#onboard')) && /widget/i.test(await page.innerText('#onboard')) && /Timer only/.test(await page.innerText('#onboard')));
-  await page.click('#obNext'); await sleep(250);
-  check('step 3 (petals)', /3 of 3/i.test(await page.innerText('#onboard')) && /petal/i.test(await page.innerText('#onboard')));
-  await page.click('#obNext'); await sleep(250);
-  check('completing closes it and remembers', !(await shown(page, '#onboard')) && (await page.evaluate(() => localStorage.getItem('ff.onboardDone'))) === '1');
-  const st = await page.evaluate(() => JSON.parse(localStorage.getItem('focusflower.settings.v1')));
-  check('step 1 choices saved (Work + Pomodoro)', st.appMode === 'work' && st.work.timer === 'pomodoro', JSON.stringify(st).slice(0, 160));
-  check('work form shown with intent focused', (await visible(page, '#setupWork')) && (await page.evaluate(() => document.activeElement.id)) === 'wIntent');
-  check('no page errors (complete)', errs.length === 0, errs.join(' | '));
+
+  for (const [tag, viewport, mode] of [['desktop', { width: 1280, height: 800 }, 'study'], ['work', { width: 1280, height: 800 }, 'work'], ['mobile', { width: 375, height: 667 }, 'study']]) {
+    ({ browser, page, errs } = await launch(FACE, { onboard: true, viewport }));
+    await page.goto(URL); await sleep(900);
+    await runTour(page, tag, mode);
+    check(`${tag}: completed and remembered`, (await tourStep(page)) === null && (await page.evaluate(() => localStorage.getItem('ff.tutorial'))) === 'completed');
+    check(`${tag}: back home, fields clean`, (await screenOf(page)) === 'home' && (await page.inputValue(mode === 'work' ? '#wIntent' : '#topic')) === '');
+    check(`${tag}: no data saved`, (await dataKeys(page)).length === 0, (await dataKeys(page)).join());
+    const st = await page.evaluate(() => JSON.parse(localStorage.getItem('focusflower.settings.v1')));
+    check(`${tag}: demo settings not kept, Study/Work kept`, st.appMode === mode && !st.lastTopic && st.useCam !== false && !st.work.lastIntent, JSON.stringify(st).slice(0, 200));
+    check(`${tag}: no page errors`, errs.length === 0, errs.join(' | '));
+    await browser.close();
+  }
+}
+
+// ---------- Round 10: music ----------
+async function musicFlow() {
+  section = 'music';
+  const { browser, ctx, page, errs } = await launch(FACE);
+  const tracks = [];
+  page.on('request', (r) => { if (r.url().includes('/music/tracks/')) tracks.push(r.url()); });
+  await page.goto(URL); await sleep(800);
+  check('no track requested before playing', tracks.length === 0);
+  await page.click('#musicNav');
+  await page.waitForSelector('#muList li .muPlay');
+  check('library listed with duration + tag', (await page.locator('#muList li').count()) === 14 && /\d:\d\d/.test(await page.innerText('#muList li >> nth=0')) && /while working/.test(await page.innerText('#muList li >> nth=0')));
+  check('instrumental note', /Instrumental music tends to suit/.test(await page.innerText('#music')));
+  const music = () => page.evaluate(() => { const a = __ff.music.audio; return a ? { paused: a.paused, t: a.currentTime, src: a.src, vol: a.volume, id: __ff.music.prefs.trackId } : null; });
+  await page.click('#muList li >> nth=0 >> .muPlay'); await sleep(2000);
+  const a1 = await music();
+  check('play: audio advancing, streamed', a1 && !a1.paused && a1.t > 0.5 && a1.src.includes('/music/tracks/'), JSON.stringify(a1));
+  const ms = await page.evaluate(() => ({ t: navigator.mediaSession.metadata?.title, a: navigator.mediaSession.metadata?.artist, art: navigator.mediaSession.metadata?.artwork?.[0]?.src, st: navigator.mediaSession.playbackState, h: Object.keys(__ff.music.handlers).sort().join() }));
+  check('Media Session set', ms.t && ms.a && /icon-512/.test(ms.art) && ms.st === 'playing' && ms.h === 'nexttrack,pause,play,previoustrack', JSON.stringify(ms));
+  await page.screenshot({ path: SHOTS + '/music-panel.png' });
+  await page.click('#muToggle'); await sleep(300); check('pause', (await music()).paused);
+  await page.click('#muToggle'); await sleep(500); check('resume', !(await music()).paused);
+  await page.click('#muNext'); await sleep(900);
+  const a2 = await music(); check('next', a2.id !== a1.id && !a2.paused, JSON.stringify(a2));
+  await page.click('#muPrev'); await sleep(900); check('previous', (await music()).id === a1.id);
+  await page.click('#muShuffle'); await page.click('#muLoop');
+  check('shuffle + loop one', await page.evaluate(() => __ff.music.prefs.shuffle && __ff.music.prefs.loop === 'one' && __ff.music.audio.loop));
+  await page.click('#muShuffle'); await page.click('#muLoop'); await page.click('#muLoop');
+  await page.fill('#muVol', '0.3'); check('volume', Math.abs((await music()).vol - 0.3) < 0.01);
+  // noise mixes with music
+  await page.click('#muCats [data-cat=noise]'); await page.click('#muList [data-type=brown]'); await sleep(600);
+  check('noise plays together with a track', (await page.evaluate(() => __ff.music.noiseOn && __ff.music.prefs.noiseType === 'brown')) && !(await music()).paused);
+  await page.fill('#muNoiseVol', '0.4'); check('separate noise volume', await page.evaluate(() => __ff.music.prefs.noiseVol === 0.4 && __ff.music.prefs.volume === 0.3));
+  await page.click('#muList [data-type=brown]'); check('noise off again', !(await page.evaluate(() => __ff.music.noiseOn)));
+  // offline save
+  await page.click('#muCats [data-cat=nature]'); const li = page.locator('#muList li >> nth=0');
+  const id = await li.getAttribute('data-id');
+  await li.locator('[data-act=save]').click(); await page.waitForSelector(`#muList li[data-id="${id}"] [data-act=unsave]`, { timeout: 30000 });
+  check('⬇ puts the track in the Cache API', (await page.evaluate(async () => (await (await caches.open('ff-music-v1')).keys()).length)) === 1);
+  check('storage meter', /1 saved for offline · [\d.]+ MB/.test(await page.innerText('#muStore')), await page.innerText('#muStore'));
+  await ctx.setOffline(true);
+  await li.locator('.muPlay').click(); await sleep(2000);
+  const off = await music(); check('saved track plays offline', off.id === id && !off.paused && off.src.startsWith('blob:') && off.t > 0.3, JSON.stringify(off));
+  await ctx.setOffline(false);
+  await page.click('#muClear'); await sleep(400); check('clear all saved', (await page.evaluate(() => __ff.music.saved.size)) === 0);
+  // own file + playlist
+  const fs = require('fs'), path = require('path');
+  const wav = (() => { const n = 8000 * 3, b = Buffer.alloc(44 + n * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(16000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40); return b; })();
+  await page.click('#muCats [data-cat=mine]');
+  await page.setInputFiles('#muFiles', [{ name: 'My song.wav', mimeType: 'audio/wav', buffer: wav }, { name: 'Other.wav', mimeType: 'audio/wav', buffer: wav }]);
+  await page.waitForFunction(() => document.querySelectorAll('#muList li[data-id^="l:"]').length === 2);
+  check('local files added with duration', /My song/.test(await page.innerText('#muList')) && /0:03/.test(await page.innerText('#muList')));
+  await page.click('#muList li >> nth=0 >> .muPlay'); await sleep(800);
+  check('local file plays', (await music()).src.startsWith('blob:') && !(await music()).paused);
+  await page.click('#muList li >> nth=0 >> [data-act=add]'); await page.fill('.muNewName', 'Mix'); await page.click('[data-act=newWith]');
+  await page.click('#muList li >> nth=1 >> [data-act=add]'); await page.click('[data-act=into]');
+  await page.click('#muCats [data-cat=lists]');
+  const titles = () => page.$$eval('#muList .muMeta b', (e) => e.map((x) => x.textContent).join());
+  check('playlist holds both', (await titles()) === 'My song,Other', await titles());
+  await page.click('#muList li >> nth=1 >> [data-act=up]'); check('reorder', (await titles()) === 'Other,My song', await titles());
+  await page.click('#muList li >> nth=0 >> [data-act=unlist]'); check('remove from playlist', (await titles()) === 'My song');
+  await page.click('#muCredits');
+  const cred = await page.locator('#muList li.muCredit').allInnerTexts();
+  check('credits list every track', cred.length === 80 && cred.join().includes('CC BY-SA') && cred.join().includes('Kevin MacLeod'), String(cred.length));
+  await page.click('#muCredits'); await page.keyboard.press('Escape');
+  check('Esc closes the sheet', !(await shown(page, '#music')));
+  await page.reload(); await sleep(900);
+  check('last track + volume remembered, not autoplaying', await page.evaluate(() => __ff.music.prefs.volume === 0.3 && !!__ff.music.prefs.trackId && !__ff.music.audio));
+  await page.keyboard.press('KeyP'); await sleep(1200); check('P plays', !(await music()).paused);
+  await page.keyboard.press('KeyP'); await sleep(300); check('P pauses', (await music()).paused);
+  await page.keyboard.press('KeyP'); await sleep(500);
+  // session: background, break fade, widget
+  await page.click('#musicNav'); await page.check('#muFade'); await page.click('#muClose');
+  await page.evaluate(() => __ff.music.play('forest-birds', ['forest-birds'])); await page.evaluate(async () => { await __ff.music.loadLibrary(); const t = __ff.music.library.find((x) => x.category === 'soft-piano'); await __ff.music.play(t.id, [t.id]); });
+  await page.fill('#topic', 'With music'); await noCam(page); await page.click('#setup button[type=submit]'); await sleep(900);
+  await page.screenshot({ path: SHOTS + '/session-music.png' });
+  await page.click('#breakBtn'); await sleep(2800); check('music fades out during a break', (await music()).vol < 0.02, String((await music()).vol));
+  await page.click('#skipBreak'); await sleep(2800); check('and comes back', Math.abs((await music()).vol - 0.3) < 0.02);
+  const [pip] = await Promise.all([ctx.waitForEvent('page', { timeout: 8000 }).catch(() => null), page.click('#popBtn')]);
+  if (pip) {
+    await sleep(1500);
+    check('widget shows the track + music button', (await pip.locator('.np').isVisible()) && /♪/.test(await pip.innerText('.np')) && (await pip.locator('.mu').count()) === 1);
+    await pip.setViewportSize({ width: 260, height: 340 }); await sleep(800);
+    await pip.screenshot({ path: SHOTS + '/widget-music.png' });
+    await pip.click('.mu'); await sleep(300); check('widget pauses music', (await music()).paused);
+    await pip.keyboard.press('KeyP'); await sleep(500); check('P in the widget plays', !(await music()).paused);
+  } else check('widget opened', false, 'no PiP page');
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { get: () => true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  const h0 = (await music()).t; await sleep(1500); const h1 = await music(); check('keeps playing when the tab is hidden', !h1.paused && h1.t !== h0, h0 + ' ' + JSON.stringify(h1));
+  check('no page errors', errs.length === 0, errs.join(' | '));
   await browser.close();
 }
 
@@ -470,7 +629,7 @@ async function round7Flow() {
   // Study / Work tabs: roving tabindex, arrow keys, Home / End
   const ti = await page.evaluate(() => [...document.querySelectorAll('#modeSwitch [role=tab]')].map((b) => b.tabIndex));
   check('tabs: only the selected tab is in the Tab order', ti[0] === 0 && ti[1] === -1, String(ti));
-  await page.focus('.top [data-go=today]'); await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+  await page.focus('#helpNav'); await page.keyboard.press('Tab');
   check('tabs: Tab reaches the selected tab', (await activeId(page)) === 'tabStudy', await activeId(page));
   await page.keyboard.press('ArrowRight');
   check('tabs: ArrowRight selects + focuses Work', (await activeId(page)) === 'tabWork' && (await page.getAttribute('#tabWork', 'aria-selected')) === 'true' && (await page.evaluate(() => document.getElementById('tabWork').tabIndex)) === 0);
@@ -626,7 +785,7 @@ async function camFlow() {
 
 (async () => {
   const only = process.argv[2];
-  const flows = { study: studyFlow, work: workFlow, resume: resumeFlow, gap: gapFlow, away: awayFlow, data: dataFlow, onboarding: onboardFlow, options: optionsFlow, keys: keysFlow, break: breakFlow, layout: layoutFlow, eod: eodFlow, share: shareFlow, round7: round7Flow, meeting: meetingFlow, nextstep: nextStepFlow, camera: camFlow, ...(process.env.OFFLINE ? { offline: offlineFlow } : {}) };
+  const flows = { study: studyFlow, work: workFlow, resume: resumeFlow, gap: gapFlow, away: awayFlow, data: dataFlow, tutorial: tutorialFlow, music: musicFlow, options: optionsFlow, keys: keysFlow, break: breakFlow, layout: layoutFlow, eod: eodFlow, share: shareFlow, round7: round7Flow, meeting: meetingFlow, nextstep: nextStepFlow, camera: camFlow, ...(process.env.OFFLINE ? { offline: offlineFlow } : {}) };
   for (const [k, fn] of Object.entries(flows)) {
     if (only && only !== k) continue;
     try { await fn(); } catch (e) { fails.push(`${k}: threw ${e.message}`); console.log(` FAIL ${k} threw`, e.stack.split('\n').slice(0, 4).join(' | ')); }

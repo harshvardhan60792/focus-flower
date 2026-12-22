@@ -34,6 +34,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;               // never touch third-party requests
+  if (url.pathname.includes('/music/tracks/')) return;           // music streams straight through; "save for offline" is the page's own cache
   if (req.mode === 'navigate') { event.respondWith(networkFirstShell(req)); return; }
   event.respondWith(cacheFirst(req));
 });

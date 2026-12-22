@@ -1,5 +1,6 @@
 // Notifications, tab title and favicon.
 import { widgetSupported } from '../widget.js';
+import { isSandbox } from '../store.js';
 import { A, S, clockText, offLabel, scoreNow, statusKey, tasksDone } from './state.js';
 import { $ } from './ui.js';
 import { toggleWidget } from './widgetui.js';
@@ -8,6 +9,7 @@ import { toggleWidget } from './widgetui.js';
 export function showCards() {
   const wantNotif = 'Notification' in window && Notification.permission === 'default' && !localStorage.getItem('ff.notifNotNow');
   const wantTip = !wantNotif && !localStorage.getItem('ff.tipWidgetSeen') && widgetSupported() && !A.widget;   // never while the widget is open
+  if (isSandbox()) { $('#notifCard').classList.add('hidden'); $('#firstTip').classList.add('hidden'); return; }
   $('#notifCard').classList.toggle('hidden', !wantNotif);
   $('#firstTip').classList.toggle('hidden', !wantTip);
 }
@@ -20,6 +22,7 @@ $('#notifNo').onclick = () => { localStorage.setItem('ff.notifNotNow', '1'); sho
 $('#tipClose').onclick = () => { localStorage.setItem('ff.tipWidgetSeen', '1'); showCards(); };
 $('#tipOpen').onclick = () => { localStorage.setItem('ff.tipWidgetSeen', '1'); showCards(); toggleWidget(); };
 export function notify(title, body, tag, force = false) {
+  if (isSandbox()) return;
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   if (!force && !(document.hidden || !document.hasFocus())) return;   // you're already looking at it
   try {

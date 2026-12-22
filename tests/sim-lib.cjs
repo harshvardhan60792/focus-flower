@@ -11,6 +11,7 @@ exports.launch = async (vid = 'face.y4m', baseIso = '2026-12-21T08:55:00', stora
     window.__R = R;
     class DD extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + window.__off); } static now() { return R.now() + window.__off; } }
     window.Date = DD;
+    localStorage.setItem('ff.onboardDone', '1');   // skip the first-run tutorial
     window.__notifs = [];
     window.Notification = class { static permission = 'granted'; static requestPermission = async () => 'granted'; constructor(t, o) { window.__notifs.push({ at: new DD().toTimeString().slice(0,8), t, b: o && o.body, tag: o && o.tag }); } close() {} };
     document.hasFocus = () => false;

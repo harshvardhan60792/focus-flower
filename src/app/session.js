@@ -1,8 +1,9 @@
 // The live session engine: start / resume / stop, the ticker, tick() and its helpers, accounting, HUD refresh, autosave.
-import { chime, setNoise } from '../audio.js';
+import { chime } from '../audio.js';
+import { noise, noiseOn, sessionOver, setBreak } from '../music/player.js';
 import { FocusDetector } from '../detector.js';
 import { Flower, PALETTES } from '../flower.js';
-import { clearLive, loadLive, loadSessions, saveLive, saveSettings } from '../store.js';
+import { clearLive, isSandbox, loadLive, loadSessions, saveLive, saveSettings } from '../store.js';
 import { endBreak, endEyeBreak, showBreakOverlay, showEyeOverlay, startBreak, startEyeBreak } from './breaks.js';
 import { notify, setIdleChrome, showCards, updateChrome } from './chrome.js';
 import { registerGap, showGapCard } from './gap.js';
@@ -10,7 +11,7 @@ import { go, showScreen } from './nav.js';
 import { A, DISTRACTED, GOOD, NEUTRAL, NUDGES, S, STATUS_TEXT, UNTRACKED, camSettled, clockText, closeEvent, currentTask, detectGap, distTotal, fitSessionScene, focusClockText, freeze, growthNow, hudH, isWorkS, offLabel, resetStretch, scene, scoreNow, settings, statusKey, statusLabel, tasksDone, view } from './state.js';
 import { Q } from './quality.js';
 import { placeAside, showReflect, startRecall } from './study.js';
-import { $, $$, announce, clamp, closeOverlay, esc, fmt, hideNudge, initIcons, mins, setAccent, setIcon, setText, showNudge, toast } from './ui.js';
+import { $, $$, announce, anyModalOpen, clamp, closeOverlay, esc, fmt, hideNudge, initIcons, mins, setAccent, setIcon, setText, showNudge, toast } from './ui.js';
 import { dur, isoDate, reconcile } from '../worklog.js';
 import { closeWidget, initWidgetUi, toggleWidget } from './widgetui.js';
 import { showWrapup } from './work.js';
@@ -30,7 +31,7 @@ export function setCamIcon() {
 }
 export function setBreakIcon() { setIcon($('#breakBtn'), 'brk', S.mode === 'pomodoro' ? 'Break now (B)' : 'Take a break (B)'); }
 export function setPauseIcon() { setIcon($('#pauseBtn'), S.paused ? 'play' : 'pause', S.paused ? 'Resume (Space)' : 'Pause (Space)'); $('#pauseBtn').classList.toggle('on', !!S.paused); }
-export function setNoiseIcon() { setIcon($('#noiseBtn'), 'noise', S.noise ? 'Pink noise: on' : 'Pink noise'); $('#noiseBtn').classList.toggle('on', !!S.noise); }
+export function setNoiseIcon() { setIcon($('#noiseBtn'), 'noise', noiseOn ? 'Noise: on' : 'Pink noise'); $('#noiseBtn').classList.toggle('on', noiseOn); }
 export function setMeetIcon() {
   const on = S.meeting && S.offKind === 'meeting';
   setIcon($('#meetBtn'), 'meet', on ? 'End meeting (M)' : 'Meeting mode (M)'); $('#meetBtn').classList.toggle('on', on);
@@ -61,11 +62,12 @@ export async function startSession(topic, goal) {
     total: 0, focused: 0, unknown: 0, neutral: 0, calibT: 0, paused: false,
     dist: { away: 0, phone: 0, lookingAway: 0, sleepy: 0 }, events: [], cur: null,
     state: settings.useCam ? 'calibrating' : 'off', fatigue: 0, fatiguePeak: 0,
-    sinceEye: 0, tiredT: 0, tiredOffered: false, breaks: 0, noise: false,
+    sinceEye: 0, tiredT: 0, tiredOffered: false, breaks: 0,
     meeting: false, offKind: null, lunchSec: 0, gapSec: 0, gaps: [], gap: null, lastDetectAt: now, ...TRACKING_INIT(settings.useCam),
   });
   S.phaseEnd = S.mode === 'pomodoro' ? now + S.focusSec * 1000 : null;
   S.target = S.mode === 'pomodoro' ? S.focusSec * S.rounds : 50 * 60;
+  if (isSandbox()) makeDemo('flowtime');
   await bootSession(false);
 }
 
@@ -84,14 +86,26 @@ export async function startWorkSession(intent, tasks) {
     total: 0, focused: 0, unknown: 0, neutral: 0, calibT: 0, paused: false,
     dist: { away: 0, phone: 0, lookingAway: 0, sleepy: 0 }, events: [], cur: null,
     state: w.useCam ? 'calibrating' : 'off', fatigue: 0, fatiguePeak: 0,
-    sinceEye: 0, tiredT: 0, tiredOffered: false, breaks: 0, noise: false,
+    sinceEye: 0, tiredT: 0, tiredOffered: false, breaks: 0,
     meeting: false, offKind: null, meetingSec: 0, meetings: 0, interruptedSec: 0, graceUntil: 0, sinceSuggest: 0,
     lunchSec: 0, gapSec: 0, gaps: [], gap: null, lastDetectAt: now, ...TRACKING_INIT(w.useCam),
     interruptions: [], tasks: tasks.map((text, i) => ({ id: i + 1, text, done: false })),
   });
   S.phaseEnd = S.mode === 'pomodoro' ? now + S.focusSec * 1000 : null;
   S.target = S.mode === 'pomodoro' ? S.focusSec * S.rounds : 3600;
+  if (isSandbox()) makeDemo('open');
   await bootSession(false);
+}
+
+// Tutorial demo: fast-forwarded (1 s is about 1 min), no break offers, sounds or alerts. The sandbox keeps it out of storage.
+const DEMO_SPEED = 60;
+function makeDemo(mode) {
+  Object.assign(S, { demo: true, mode, phaseEnd: null, target: 900, sound: false, eye: false, tiredOffered: true, suggestAt: Infinity });
+}
+function fastForward(dtMs) {
+  if (!S.demo || S.phase !== 'focus' || S.focused > 1200) return;
+  const extra = dtMs * (DEMO_SPEED - 1);
+  S.phaseStart -= extra; S.focused += extra / 1000; S.total += extra / 1000;
 }
 
 export async function resumeCamera() {
@@ -168,7 +182,7 @@ export async function bootSession(resumed) {
   $('#scoreLbl').textContent = work ? 'interruptions' : 'focus score';
   $('#growLbl').textContent = work ? 'tasks done' : 'grown';
   $('#endBtn').textContent = work ? 'Finish & wrap up' : 'Finish & recall';
-  setBreakIcon(); S.noise = false; setNoiseIcon(); setPauseIcon(); setMeetIcon(); setAwayIcon();
+  setBreakIcon(); setNoiseIcon(); setPauseIcon(); setMeetIcon(); setAwayIcon();
   syncMirror(); setCamIcon();
   $('#gapCard').classList.add('hidden');
   if (S.gap) showGapCard();
@@ -179,9 +193,10 @@ export async function bootSession(resumed) {
   initWidgetUi();
   go('session');
   refit();
+  setBreak(S.phase === 'break');
   if (S.phase === 'break') showBreakOverlay();
   else if (S.eyeEnd) showEyeOverlay();
-  S.shownKey = null; S.noise = false;
+  S.shownKey = null;
   S.lastDetectAt = Date.now();
   refresh();
   startTicker();
@@ -268,7 +283,7 @@ export function stopSession() {
   stopTicker();
   hideIntReason();
   A.detector?.stop();
-  setNoise(false);
+  sessionOver();
   closeWidget();
   setIdleChrome();
 }
@@ -308,7 +323,7 @@ export function persist() {
 }
 addEventListener('pagehide', persist);
 document.addEventListener('visibilitychange', () => { if (S.active) { if (!document.hidden) refresh(); retuneTicker(); } });
-addEventListener('beforeunload', (e) => { if (S.active) { persist(); e.preventDefault(); e.returnValue = ''; } });
+addEventListener('beforeunload', (e) => { if (S.active && !S.demo) { persist(); e.preventDefault(); e.returnValue = ''; } });
 
 export const LIVE_MAX_AGE = 12 * 3600 * 1000;
 export function showResumeCard() {
@@ -384,10 +399,10 @@ export async function setCamera(on = !S.cam) {
 }
 $('#camBtn').onclick = () => setCamera();
 $('#breakBtn').onclick = () => startBreak();
-$('#noiseBtn').onclick = () => { S.noise = !S.noise; setNoise(S.noise); setNoiseIcon(); };
+$('#noiseBtn').onclick = () => { noise(!noiseOn, { fromSession: true }); setNoiseIcon(); };
 $('#endBtn').onclick = () => endSession();
 addEventListener('keydown', (e) => {
-  if (A.screen !== 'session' || !S.active || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if (A.screen !== 'session' || !S.active || anyModalOpen() || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
   if (e.code === 'Space') { if (e.target === document.body) { e.preventDefault(); $('#pauseBtn').click(); } }
   else if (e.ctrlKey || e.metaKey || e.altKey) return;
   else if (e.code === 'KeyW') toggleWidget();
@@ -427,6 +442,7 @@ export function tick() {
   checkStuckCamera(det, now, dtMs);
   advance(now, stateResolver(now, gap, det));
   if (!S.active) return;                                   // a Pomodoro may have just ended the session
+  fastForward(dtMs);
   if (gap) S.sinceEye = 0;
 
   if (S.phase === 'focus' && !S.eyeEnd && det) {
@@ -671,7 +687,7 @@ export function endSession() {
   stopTicker();
   hideIntReason();
   A.detector?.stop();
-  setNoise(false);
+  sessionOver();
   closeWidget();
   closeOverlay(); hideNudge();
   $('#camNotice').classList.add('hidden');

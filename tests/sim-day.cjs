@@ -9,7 +9,8 @@ const check = (n, ok, d = '') => { console.log(`${ok ? '  ok  ' : ' FAIL '} ${n}
   const wtxt = async (pp) => pp ? (await pp.evaluate(() => document.body.innerText)).replace(/\n/g, ' | ') : 'n/a';
   const notifs = () => page.evaluate(() => __notifs.filter(n => n.t === 'Time for a break?').length);
   await page.goto(URL); await page.waitForTimeout(1500);
-  for (let i = 0; i < 4; i++) { const v = await page.evaluate(() => !document.querySelector('#onboard').classList.contains('hidden')); if (!v) break; if (i === 0) await page.click('#obMode button:nth-child(2)'); await page.click('#obNext'); await page.waitForTimeout(300); }
+  await page.evaluate(() => localStorage.setItem('ff.onboardDone', '1')); await page.reload(); await page.waitForTimeout(600);
+  await page.click('#modeSwitch [data-v=work]');
   await page.click('#tabWork'); await page.fill('#wIntent', 'Q4 report');
   for (const t of ['Draft intro', 'Review numbers', 'Reply to Sam']) { await page.fill('#wTaskIn', t); await page.press('#wTaskIn', 'Enter'); }
   await page.click('text=Start work session');

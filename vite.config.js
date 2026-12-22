@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 // Walks a folder inside public/ and returns web paths ("models/face_landmarker.task").
@@ -37,4 +37,27 @@ function precachePlugin() {
   };
 }
 
-export default defineConfig({ plugins: [precachePlugin()] });
+// Serves ./music/tracks at /music/tracks/ in dev and preview, with Range support (seeking / streaming).
+// The tracks are deliberately not in public/, so they never enter dist/ or the precache list.
+function musicPlugin() {
+  const serve = (req, res, next) => {
+    const m = /\/music\/tracks\/([\w.-]+\.ogg)(\?.*)?$/.exec(req.url);
+    if (!m) return next();
+    const file = join('music/tracks', m[1]);
+    if (!existsSync(file)) { res.statusCode = 404; return res.end(); }
+    const size = statSync(file).size;
+    const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    let start = 0, end = size - 1;
+    if (r && (r[1] || r[2])) {
+      if (r[1]) { start = +r[1]; if (r[2]) end = Math.min(end, +r[2]); } else start = Math.max(0, size - +r[2]);
+      if (start > end) { res.statusCode = 416; res.setHeader('Content-Range', `bytes */${size}`); return res.end(); }
+      res.statusCode = 206; res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
+    }
+    res.setHeader('Content-Type', 'audio/ogg'); res.setHeader('Accept-Ranges', 'bytes'); res.setHeader('Content-Length', end - start + 1);
+    if (req.method === 'HEAD') return res.end();
+    createReadStream(file, { start, end }).pipe(res);
+  };
+  return { name: 'focus-flower-music', configureServer: (s) => { s.middlewares.use(serve); }, configurePreviewServer: (s) => { s.middlewares.use(serve); } };
+}
+
+export default defineConfig({ plugins: [precachePlugin(), musicPlugin()] });

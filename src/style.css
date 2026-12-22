@@ -458,17 +458,6 @@ details.opts[open] summary { margin-bottom: 14px; }
 .modal { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 16px; background: rgba(4, 3, 7, .66); backdrop-filter: blur(6px); }
 .modalCard { position: relative; width: min(520px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: #15101c; border: 1px solid var(--line); border-radius: 22px; padding: 26px 28px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.7); }
 .modalCard h3 { font-family: var(--serif); font-weight: 400; font-size: 27px; margin: 0; }
-.obSkip { position: absolute; top: 14px; right: 16px; font-size: 13px; }
-.ob { min-height: 380px; }
-.obStep { display: flex; flex-direction: column; gap: 14px; flex: 1; }
-.obList { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
-.obList li { padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.035); border: 1px solid var(--line); line-height: 1.5; color: var(--muted); font-size: 14.5px; }
-.obList b { color: var(--ink); font-weight: 600; }
-#obFlower { align-self: center; width: 260px; height: 180px; }
-.obNav { display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding-top: 8px; }
-.obDots { display: flex; gap: 7px; }
-.obDots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,.18); }
-.obDots i.on { background: var(--accent); }
 .keyGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 28px; }
 .keyGrid h4 { grid-column: 1 / -1; margin: 12px 0 4px; font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--accent); font-weight: 500; }
 .keyGrid dl { display: contents; }
@@ -533,3 +522,84 @@ html.noanim *, html.noanim *::before, html.noanim *::after { animation: none !im
 .perfRow select { width: auto; background: #1a1522; color: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; font: inherit; }
 /* long lists: skip layout / paint of what is scrolled out of view */
 .bed { content-visibility: auto; contain-intrinsic-size: auto 260px; }
+
+/* ---------- music sheet ---------- */
+.muCard { width: min(640px, 100%); height: min(760px, calc(100vh - 32px)); height: min(760px, calc(100dvh - 32px)); gap: 10px; padding: 20px 22px; }
+.muCard > * { flex: none; }
+.muHead { display: flex; justify-content: space-between; align-items: center; }
+.muCats { max-height: 84px; overflow: auto; }
+.muCats button, .muTop .chips button, .muPick button { padding: 5px 11px; font-size: 13px; }
+.muTop { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.muTop:empty { display: none; }
+.muTop .chips { width: 100%; }
+.muTop input { flex: 1; min-width: 120px; padding: 8px 10px; font-size: 14px; }
+.muCard > .muList { flex: 1 1 0; min-height: 120px; overflow: auto; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.muList li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border-radius: 12px; border: 1px solid transparent; background: rgba(255,255,255,.03); flex: none; }
+.muList li.on { border-color: color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.muPlay { flex: 1; min-width: 0; display: flex; gap: 10px; align-items: center; text-align: left; background: none; border: 0; padding: 8px 10px; cursor: pointer; }
+.muIco { width: 18px; flex: none; font-size: 11px; color: var(--accent); }
+.muMeta { display: flex; flex-direction: column; min-width: 0; }
+.muMeta b { font-weight: 500; font-size: 14px; overflow-wrap: anywhere; }
+.muMeta small { color: var(--muted); font-size: 12px; }
+.muTag { font-size: 10.5px; border: 1px solid color-mix(in srgb, var(--good) 45%, transparent); color: var(--good); border-radius: 999px; padding: 0 7px; margin-left: 4px; white-space: nowrap; }
+.muTag.brk { border-color: color-mix(in srgb, var(--accent2) 55%, transparent); color: var(--accent2); }
+.muActs { display: flex; gap: 2px; padding-right: 6px; }
+.muAct { width: 32px; height: 32px; border-radius: 50%; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.muAct:hover:not(:disabled) { background: rgba(255,255,255,.1); color: var(--ink); }
+.muPick { width: 100%; padding: 0 10px 10px; }
+.muPick input { flex: 1; min-width: 120px; padding: 6px 10px; font-size: 13px; }
+.muList .muVolRow, .muList .muCredit, .muList .muEmpty { padding: 10px 12px; font-size: 13px; line-height: 1.5; }
+.muList .muCredit { display: block; overflow-wrap: anywhere; }
+.muList a { color: var(--accent2); }
+.muPlayer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.muNowBox { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; }
+.muNowBox b, .muNowBox small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.muCtl { display: flex; gap: 6px; align-items: center; }
+.muVol { flex-direction: row; align-items: center; gap: 8px; }
+.muCard input[type=range] { padding: 0; width: 130px; accent-color: var(--accent); }
+.muFoot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.muSel { flex-direction: row; align-items: center; gap: 8px; }
+.muSel select { background: #1a1522; color: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 5px 8px; font: inherit; }
+#muMeter { width: 70px; }
+.muFoot .ghost { padding: 6px 12px; font-size: 13px; }
+#musicNav.on { color: var(--accent); }
+.replayTour { align-self: flex-start; }
+
+/* ---------- tutorial spotlight ---------- */
+#tour { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
+#tour.hidden { display: none; }
+.tourShade { position: fixed; background: rgba(4, 3, 7, .68); pointer-events: auto; }
+.tourRing { position: fixed; border: 2px solid var(--accent); border-radius: 16px; box-shadow: 0 0 18px -2px var(--accent); }
+.tourRing.block { pointer-events: auto; }
+.tourCard { position: fixed; pointer-events: auto; width: min(340px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; background: #17111f; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 18px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 24px 60px -16px rgba(0,0,0,.8); }
+.tourCard h3 { font-family: var(--serif); font-weight: 400; font-size: 21px; margin: 0; }
+.tourCard p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.tourHead { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
+#tourSkip { background: none; border: 0; color: var(--muted); text-decoration: underline; cursor: pointer; padding: 4px; font-size: 13px; }
+.tourDots { display: flex; flex-wrap: wrap; gap: 4px; }
+.tourDots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.16); }
+.tourDots i.past { background: rgba(255,255,255,.4); }
+.tourDots i.on { background: var(--accent); }
+.tourNav { display: flex; justify-content: space-between; }
+body.tutoring .toast { display: none; }
+
+@media (max-width: 560px) {
+  #music { padding: 8px; align-items: end; }
+  .muCard { height: calc(100vh - 16px); height: calc(100dvh - 16px); max-height: none; padding: 14px; }
+  .muCats { flex-wrap: nowrap; overflow-x: auto; max-height: none; }
+  .muCats button { white-space: nowrap; }
+  .muAct { width: 30px; }
+  .iconRow { flex-wrap: wrap; }
+}
+@media (max-width: 440px) {
+  .brandTxt { display: none; }
+  .top .link { padding: 8px 7px; }
+}
+@media (max-width: 560px) {
+  .muCard > .hint { font-size: 11.5px; }
+  .muCard h3 { font-size: 22px; }
+  .muHead .ghost { padding: 6px 12px; }
+  .muPlayer { gap: 6px 10px; padding-top: 8px; }
+  #muMeter { display: none; }
+  .muFoot { gap: 6px 10px; font-size: 12px; }
+}

@@ -2,10 +2,11 @@
 import { go } from './nav.js';
 import { focusMain } from './setup.js';
 import { A, S } from './state.js';
-import { $, anyModalOpen, closeModal, openModal } from './ui.js';
+import { startTutorial } from './tutorial.js';
+import { $, $$, anyModalOpen, closeModal, openModal, toast } from './ui.js';
 
 const GROUPS = [
-  ['Anywhere', [['N', 'New session, last topic prefilled'], ['?', 'Show this help'], ['Esc', 'Close a dialog']]],
+  ['Anywhere', [['N', 'New session, last topic prefilled'], ['P', 'Play / pause music'], ['?', 'Show this help'], ['Esc', 'Close a dialog']]],
   ['Home', [['Enter', 'Start (from the main field)']]],
   ['In a session', [['Space', 'Pause / resume'], ['B', 'Take a break'], ['L', 'Away / lunch'], ['W', 'Pop-out widget'], ['C', 'Show / hide camera mirror'], ['K', 'Camera on / off (Timer only)']]],
   ['Work sessions', [['M', 'Meeting mode'], ['I', 'Log an interruption'], ['D', 'Mark current task done']]],
@@ -14,6 +15,13 @@ $('#keyGrid').innerHTML = GROUPS.map(([h, rows]) => `<h4>${h}</h4><dl>${rows.map
 const sheet = $('#keysSheet');
 export const openKeys = () => openModal(sheet, '#keysClose');
 $('#keysClose').onclick = () => closeModal(sheet);
+$('#helpNav').onclick = openKeys;
+function replay() {
+  closeModal(sheet);
+  if (startTutorial() === false) toast('Finish your session first, then replay the tutorial.');
+}
+$('#keysTour').onclick = replay;
+$$('.replayTour').forEach((b) => { b.onclick = replay; });
 
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;

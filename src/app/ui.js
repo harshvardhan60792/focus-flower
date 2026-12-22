@@ -112,10 +112,10 @@ export function closeModal(el) {
 }
 export const anyModalOpen = () => !!document.querySelector('.modal:not(.hidden)');
 document.addEventListener('keydown', (e) => {
-  const m = document.querySelector('.modal:not(.hidden)'); if (!m || m.id === 'onboard') return;
+  const m = document.querySelector('.modal:not(.hidden)'); if (!m) return;
   if (e.key === 'Escape') { e.stopPropagation(); closeModal(m); }
   else if (e.key === 'Tab') {
-    const f = [...m.querySelectorAll('button, input, a[href], textarea')].filter((x) => !x.disabled && x.offsetParent !== null);
+    const f = [...m.querySelectorAll('button, input, a[href], textarea, select')].filter((x) => !x.disabled && x.offsetParent !== null);
     if (!f.length) return;
     const first = f[0], last = f[f.length - 1];
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }

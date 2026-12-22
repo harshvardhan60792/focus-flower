@@ -77,7 +77,8 @@ Benchmark against the production build: `npx vite build && npx vite preview --po
 - `src/flower.js`: the particle flower
 - `src/app/quality.js`: performance levels and the adaptive quality manager
 - `src/store.js`: saving and spaced-repetition schedule
-- `src/audio.js`: pink noise and chimes
+- `src/audio.js`: white / pink / brown noise and chimes
+- `src/music/`: player, Music sheet and your own files; `src/config.js` sets `MUSIC_BASE`; `src/app/tutorial.js`: first-run tutorial
 
 ## Round 3 additions
 - **Away / Lunch** (button or `L`, HUD + widget): releases the camera, logged as away time, the flower neither grows nor greys and the phase clock holds still.
@@ -126,3 +127,9 @@ Benchmark against the production build: `npx vite build && npx vite preview --po
 - **Mid-session switch:** camera icon in the HUD and in the pop-out widget, key **K** (listed in `?`). Off releases the webcam immediately (status "Timer only", grey dot); on runs "Preparing camera…" and calibration again. Camera coverage only counts time the camera was meant to be on, so switching to timer only adds no low-coverage warning.
 - In timer-only mode the ASCII mirror and energy meter are hidden, and break suggestions are time-based only.
 - First-run step 2 mentions Timer only.
+
+## Round 10: music + interactive tutorial
+- **Music** (top bar, session bar, pop-out widget; key `P`): categories, shuffle, loop, volume, sleep timer, fade during breaks, white / pink / brown noise mixed with a track, your own files (IndexedDB) and playlists, ⬇ per-track offline copies (Cache API), lock-screen controls (Media Session), and a Credits list (required by the CC-BY / BY-SA licences).
+- **Track files are not in the app or in git.** Put them in `music/tracks/`; dev and preview serve them at `/music/tracks/`. A deployed `dist/` has no tracks: host a `tracks/` folder elsewhere (e.g. a separate GitHub Pages repo, with `music/CREDITS.md`) and build with `VITE_MUSIC_BASE=<its URL ending in />` (`src/config.js`). The list itself is `music/library.json`.
+- The files are Ogg Opus: older iPhones / Safari may not play them.
+- **Tutorial:** replaces the 3-step walkthrough. Spotlight on the real controls with a fast-forwarded demo session; nothing from it is saved. Skip or `Esc` at any time; replay from Options or the `?` sheet.

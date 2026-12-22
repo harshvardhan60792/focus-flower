@@ -1,4 +1,5 @@
 // Pop-out (Document Picture-in-Picture) widget wiring.
+import { current, playing, toggle } from '../music/player.js';
 import { openWidget, widgetSupported } from '../widget.js';
 import { endBreak, startBreak } from './breaks.js';
 import { notify } from './chrome.js';
@@ -11,7 +12,7 @@ import { completeTask } from './work.js';
 export const widgetActions = {
   togglePause, toggleCamera: () => setCamera(),
   takeBreak: () => startBreak(), endBreak: () => endBreak(),
-  completeTask, toggleMeeting: () => setMeeting(), toggleAway: () => setAway(), interrupt: () => logInterruption(),
+  completeTask, toggleMusic: () => toggle(), toggleMeeting: () => setMeeting(), toggleAway: () => setAway(), interrupt: () => logInterruption(),
   finish: () => {
     const work = S.kind === 'work';
     endSession();
@@ -30,6 +31,7 @@ export function widgetModel() {
     away: !!S.meeting && S.offKind === 'lunch', offBusy: !!S.meeting, reduced: REDUCED,
     goal: { done: todayFocused(), target: goalSec() },
     phaseLabel: brk ? 'Break' : S.meeting ? offLabel() : (S.mode === 'pomodoro' ? 'Focus' : work && S.mode === 'open' ? 'Open' : 'Flow'), isBreak: brk,
+    music: { playing: playing(), title: playing() ? current()?.title || '' : '' },
     cam: !!S.cam, clock: clockText(), state: k, statusText: statusLabel(k), paused: S.paused,
     note: S.meeting ? `Focus clock paused at ${focusClockText()}` : '',
     score: scoreNow(), grown: Math.round(clamp(S.focused / S.target) * 100),

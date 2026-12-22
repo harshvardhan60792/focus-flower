@@ -1,5 +1,6 @@
 // Breaks and 20-20-20 eye breaks.
 import { chime } from '../audio.js';
+import { setBreak } from '../music/player.js';
 import { notify } from './chrome.js';
 import { endSession, refresh, setOffline } from './session.js';
 import { A, S, closeEvent, resetStretch } from './state.js';
@@ -16,6 +17,7 @@ export function startBreak(at = Date.now(), auto = false) {
     ? (S.round % 4 === 0 ? S.breakSec * 3 : S.breakSec)
     : clamp(Math.round(worked / 5 / 60), 3, 20) * 60;
   S.phaseEnd = at + S.breakLen * 1000;
+  setBreak(true);
   S.tiredT = 0; S.tiredOffered = false;
   hideNudge();
   if (S.sound) chime('soft');
@@ -44,6 +46,7 @@ export function showBreakOverlay() {
 export function endBreak(at = Date.now(), auto = false) {
   if (S.phase !== 'break') return;
   closeOverlay(true);
+  setBreak(false);
   S.phase = 'focus'; S.phaseStart = at;
   if (S.mode === 'pomodoro') S.round++;
   if (S.mode === 'pomodoro' && S.round > S.rounds) { endSession(); return; }

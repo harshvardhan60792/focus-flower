@@ -7,6 +7,13 @@ const DAY = 86400000;
 // Spaced repetition: revise after 1, 3, 7, 14, 30, 60 days.
 export const INTERVALS = [1, 3, 7, 14, 30, 60];
 
+// ---------- sandbox (tutorial) ----------
+// While on, every write stays in memory and is thrown away afterwards: the demo session never touches real data.
+let box = null;
+export function setSandbox(on) { box = on ? new Map() : null; }
+export const isSandbox = () => !!box;
+const getItem = (k) => (box?.has(k) ? box.get(k) : localStorage.getItem(k));
+
 // ---------- safe storage ----------
 // store.js has no DOM: the UI registers a notifier (toast) so storage problems are never silent.
 let notifier = null;
@@ -27,7 +34,7 @@ function keepRaw(key, raw, tag) {
 }
 export function readJSON(key, fallback, valid = () => true) {
   let raw = null;
-  try { raw = localStorage.getItem(key); } catch { return fallback; }
+  try { raw = getItem(key); } catch { return fallback; }
   if (raw == null) return fallback;
   try {
     const v = JSON.parse(raw);
@@ -43,6 +50,7 @@ export function readJSON(key, fallback, valid = () => true) {
 }
 // Returns true if saved. Quota errors tell the user instead of silently losing data.
 export function writeRaw(key, text) {
+  if (box) { box.set(key, text); return true; }
   try { localStorage.setItem(key, text); return true; }
   catch (e) {
     const quota = e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014);
@@ -62,6 +70,7 @@ const dayKey = (ts = Date.now()) => { const d = new Date(ts); return `${d.getFul
 const readBackups = () => readJSON(BKEY, {}, (v) => typeof v === 'object' && !isArr(v));
 // Called before data changes (and at start-up): the first call each day snapshots the sessions as they were. Empty data is never snapshotted.
 export function autoBackup() {
+  if (box) return;
   try {
     const today = dayKey();
     const all = readBackups();
@@ -192,9 +201,9 @@ export function importAll(text) {
 
 // Live (unfinished) session autosave, so a reload / crash doesn't lose it.
 const LKEY = 'focusflower.live.v1';
-export const saveLive = (obj) => { try { localStorage.setItem(LKEY, JSON.stringify(obj)); } catch { /* storage full: the 5 s autosave must not nag */ } };
+export const saveLive = (obj) => { if (box) { box.set(LKEY, JSON.stringify(obj)); return; } try { localStorage.setItem(LKEY, JSON.stringify(obj)); } catch { /* storage full: the 5 s autosave must not nag */ } };
 export const loadLive = () => readJSON(LKEY, null);
-export const clearLive = () => localStorage.removeItem(LKEY);
+export const clearLive = () => (box ? box.set(LKEY, null) : localStorage.removeItem(LKEY));
 
 // End-of-day reviews, one per day: { 'YYYY-MM-DD': { highlights: [], tomorrow: '', savedAt } }
 const RKEY = 'focusflower.reviews.v1';

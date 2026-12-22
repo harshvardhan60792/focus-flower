@@ -1,5 +1,5 @@
 // End-of-day review: today's totals, everything completed, up to 3 highlights, tomorrow's first task, copy standup.
-import { loadReviews, saveReview, saveSettings, studySessions, workSessions } from '../store.js';
+import { isSandbox, loadReviews, saveReview, saveSettings, studySessions, workSessions } from '../store.js';
 import { dateLabel, dayReview, dur, isoDate, standup } from '../worklog.js';
 import { notify } from './chrome.js';
 import { go } from './nav.js';
@@ -57,6 +57,7 @@ $('#eodCopy').onclick = async () => {
 export function maybeOfferEod(now = Date.now()) {
   const d = new Date(now), day = isoDate(now);
   if (d.getHours() < 17 || reviewFor(now)) return false;
+  if (isSandbox()) return false;
   try { if (localStorage.getItem(OFFER) === day) return false; localStorage.setItem(OFFER, day); } catch { return false; }
   toast('Wrapping up the day? Review it in a minute.', 4000, { label: 'Done for today', fn: () => { go('today'); openEod(); } });
   notify('Done for today?', 'Review today\'s wins and set tomorrow\'s first task.', 'eod');

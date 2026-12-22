@@ -40,6 +40,7 @@ html, body { margin: 0; height: 100%; background: #07060b; color: #f6efe9; overf
 .w .gbar { flex: 1; height: 4px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden; }
 .w .gbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent2), var(--accent)); transition: width .6s; }
 .w .gt { white-space: nowrap; }
+.w .np { flex: none; text-align: center; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .w .bf { flex: none; height: 32px; border-radius: 999px; border: 0; background: var(--good); color: #07110b; font-weight: 600; font-size: 13px; cursor: pointer; }
 .w .bf[hidden] { display: none; }
 .w .phase.off { color: #b48cff; }
@@ -55,7 +56,7 @@ html, body { margin: 0; height: 100%; background: #07060b; color: #f6efe9; overf
 .w .btns .fin { background: var(--accent); color: #1a0710; border-color: transparent; }
 .w button:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
 /* compact: small windows drop the secondary lines */
-@media (max-height: 300px) { .w .score { display: none; } .w .phase { font-size: 9.5px; } .w .goal b { display: none; } }
+@media (max-height: 300px) { .w .score, .w .np { display: none; } .w .phase { font-size: 9.5px; } .w .goal b { display: none; } }
 @media (max-width: 230px) { .w .btns { gap: 3px; } .w .btns button { height: 28px; } .w .btns button svg { width: 14px; height: 14px; } .w .st { font-size: 11px; } }
 @media (min-width: 330px) and (min-height: 420px) { .w { padding: 10px 16px 16px; gap: 7px; } .w .btns button { height: 38px; } .w .btns button svg { width: 18px; height: 18px; } .w .st { font-size: 13.5px; } .w .score { font-size: 12.5px; } .w .task { font-size: 13.5px; } .w .goal { font-size: 12px; } }
 `;
@@ -90,8 +91,9 @@ export async function openWidget({ model, actions, onClose }) {
     <div class="score"></div>
     <div class="task" hidden><button class="tk" title="Mark current task done" aria-label="Mark current task done">${ICONS.done}</button><span class="tt"></span><small class="tc"></small></div>
     <div class="goal" title="Today's focus goal"><b>Today</b><div class="gbar"><i></i></div><span class="gt"></span></div>
+    <div class="np" hidden></div>
     <button class="bf" hidden>Back to focus</button>
-    <div class="btns">${btn('pz', 'pause', 'Pause')}${btn('br', 'brk', 'Take a break')}${btn('mt', 'meet', 'Meeting (M)', true)}${btn('lu', 'away', 'Away / lunch (L)')}${btn('cm', 'cam', 'Camera on: switch to timer only (K)')}${btn('it', 'bolt', 'Log an interruption (I)', true)}${btn('fin', 'stop', 'Finish session')}</div>
+    <div class="btns">${btn('pz', 'pause', 'Pause')}${btn('br', 'brk', 'Take a break')}${btn('mt', 'meet', 'Meeting (M)', true)}${btn('lu', 'away', 'Away / lunch (L)')}${btn('cm', 'cam', 'Camera on: switch to timer only (K)')}${btn('it', 'bolt', 'Log an interruption (I)', true)}${btn('mu', 'music', 'Play music (P)')}${btn('fin', 'stop', 'Finish session')}</div>
   </div>`;
   const q = (s) => doc.querySelector(s);
   const canvas = q('canvas'), c2 = canvas.getContext('2d');
@@ -147,6 +149,10 @@ export async function openWidget({ model, actions, onClose }) {
     q('.br').disabled = m.isBreak;
     icon('.cm', m.cam ? 'cam' : 'camoff'); q('.cm').classList.toggle('on', !m.cam);
     q('.cm').title = q('.cm').ariaLabel = m.cam ? 'Camera on: switch to timer only (K)' : 'Timer only: turn the camera on (K)';
+    const mu = m.music;
+    q('.np').hidden = !mu.playing; text('.np', mu.playing ? '♪ ' + mu.title : '');
+    q('.mu').classList.toggle('on', mu.playing);
+    q('.mu').title = q('.mu').ariaLabel = mu.playing ? 'Pause music (P)' : 'Play music (P)';
     update.m = m;
   }
 
@@ -180,6 +186,8 @@ export async function openWidget({ model, actions, onClose }) {
   q('.it').onclick = () => { actions.interrupt(); update(); };
   q('.cm').onclick = () => { actions.toggleCamera(); update(); };
   q('.lu').onclick = () => { actions.toggleAway(); update(); };
+  q('.mu').onclick = () => { actions.toggleMusic(); update(); };
+  doc.addEventListener('keydown', (e) => { if (e.code === 'KeyP' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); actions.toggleMusic(); update(); } });
   q('.fin').onclick = () => { actions.finish(); pip.close(); };
 
   pip.addEventListener('pagehide', () => { stopped = true; onClose?.(); });

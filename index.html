@@ -21,6 +21,8 @@
       <button class="link" data-go="home"><span class="long">New session</span><span class="short" aria-hidden="true">New</span></button>
       <button class="link" data-go="today">Today</button>
       <button class="link" data-go="garden">Garden <span id="dueBadge" class="badge hidden"></span></button>
+      <button type="button" class="link" id="musicNav" aria-label="Music"><span aria-hidden="true">♪</span><span class="long"> Music</span></button>
+      <button type="button" class="link" id="helpNav" aria-label="Keyboard shortcuts and help" title="Shortcuts (?)">?</button>
     </nav>
   </header>
 
@@ -79,6 +81,7 @@
             <label class="tog"><input type="checkbox" id="showMirror" /> <span>Show camera mirror</span></label>
             <div class="row perfRow"><label for="perf">Performance</label><select id="perf"><option value="auto">Auto</option><option value="high">High</option><option value="balanced">Balanced</option><option value="saver">Battery saver (potato)</option></select><span class="muted small" id="perfHint"></span></div>
             <div class="row evRow"><label class="tog"><input type="checkbox" id="evRem" /> <span>Evening reminder if under 5 focused minutes</span></label><input type="time" id="evTime" value="20:00" aria-label="Reminder time" /></div>
+            <button type="button" class="ghost replayTour">Replay tutorial</button>
           </div>
         </div>
       </details>
@@ -135,6 +138,7 @@
             <div class="row perfRow"><label for="wPerf">Performance</label><select id="wPerf"><option value="auto">Auto</option><option value="high">High</option><option value="balanced">Balanced</option><option value="saver">Battery saver (potato)</option></select><span class="muted small" id="wPerfHint"></span></div>
             <div class="row evRow"><label class="tog"><input type="checkbox" id="wEvRem" /> <span>Evening reminder if under 5 focused minutes</span></label><input type="time" id="wEvTime" value="20:00" aria-label="Reminder time" /></div>
             <div class="row"><label>Count as away after <input id="wAway" type="number" min="10" max="600" value="30" /> seconds without a face</label></div>
+            <button type="button" class="ghost replayTour">Replay tutorial</button>
           </div>
         </div>
       </details>
@@ -176,6 +180,7 @@
             <button id="intBtn" class="icoBtn workOnly hidden" data-ico="bolt" data-label="Log an interruption (I)"></button>
             <button id="camBtn" class="icoBtn" data-ico="cam" data-label="Turn the camera off (K)"></button>
             <button id="noiseBtn" class="icoBtn" data-ico="noise" data-label="Pink noise"></button>
+            <button id="musicBtn" class="icoBtn" data-ico="music" data-label="Music (P plays / pauses)"></button>
             <button id="popBtn" class="icoBtn" data-ico="popout" data-label="Always-on-top mini widget (W)"></button>
           </div>
           <button id="pauseBtn" class="icoBtn pauseBtn" data-ico="pause" data-label="Pause (Space)"></button>
@@ -396,42 +401,34 @@
     </div>
   </section>
 
-  <!-- first-run walkthrough -->
-  <div id="onboard" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="obTitle">
-    <div class="modalCard ob">
-      <button type="button" class="link obSkip" id="obSkip">Skip</button>
-      <div class="obStep" data-step="1">
-        <p class="eyebrow">1 of 3</p>
-        <h3 id="obTitle">What are you here for?</h3>
-        <div class="chips" id="obMode" role="group" aria-label="Session type">
-          <button type="button" data-v="study" class="on">📚 Study</button>
-          <button type="button" data-v="work">💼 Work</button>
+  <!-- music -->
+  <div id="music" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="muTitle">
+    <div class="modalCard muCard">
+      <div class="muHead"><h3 id="muTitle">Music</h3><button type="button" class="ghost" id="muClose">Close</button></div>
+      <p class="hint">Instrumental music tends to suit reading/writing better than music with lyrics.</p>
+      <div class="chips muCats" id="muCats" role="group" aria-label="Music category"></div>
+      <div id="muTop" class="muTop"></div>
+      <ul id="muList" class="muList" aria-label="Tracks"></ul>
+      <div class="muPlayer">
+        <div class="muNowBox"><b id="muNow">Nothing playing</b><small id="muNowSub" class="muted"></small></div>
+        <div class="muCtl">
+          <button type="button" class="icoBtn" id="muShuffle" aria-label="Shuffle" title="Shuffle">🔀</button>
+          <button type="button" class="icoBtn" id="muPrev" aria-label="Previous track" title="Previous">⏮</button>
+          <button type="button" class="icoBtn pauseBtn" id="muToggle" data-ico="play" data-label="Play music (P)"></button>
+          <button type="button" class="icoBtn" id="muNext" aria-label="Next track" title="Next">⏭</button>
+          <button type="button" class="icoBtn" id="muLoop" aria-label="Loop: all" title="Loop: all">🔁</button>
         </div>
-        <div class="field">
-          <span class="lbl" id="obSubLbl">What are you doing?</span>
-          <div class="chips" id="obSub" role="group" aria-labelledby="obSubLbl"></div>
-        </div>
+        <label class="muVol">Volume <input type="range" id="muVol" min="0" max="1" step="0.01" /></label>
       </div>
-      <div class="obStep hidden" data-step="2">
-        <p class="eyebrow">2 of 3</p>
-        <h3>Your webcam keeps watch, privately</h3>
-        <ul class="obList">
-          <li><b>On this device only.</b> Video is never recorded, saved or uploaded.</li>
-          <li><b>Don't want the camera?</b> Pick <b>⏱ Timer only</b> above Start. You can also switch it on or off mid-session (key K).</li>
-          <li><b>The flower grows only while you're focused.</b> Look away or leave and it greys out and waits.</li>
-          <li><b>Pop-out widget (key W)</b> keeps the flower and timer on top while you work in other apps.</li>
-        </ul>
+      <div class="muFoot">
+        <label class="muSel">Sleep timer <select id="muSleep"><option value="0">Off</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label>
+        <label class="tog"><input type="checkbox" id="muFade" /> <span>Fade music during breaks</span></label>
       </div>
-      <div class="obStep hidden" data-step="3">
-        <p class="eyebrow">3 of 3</p>
-        <h3>Finish by writing what you remember</h3>
-        <canvas id="obFlower" width="260" height="180" aria-hidden="true"></canvas>
-        <p class="sub">At the end, write what you remember (Study) or what you got done (Work). Every point becomes a petal, and your flower blooms.</p>
-      </div>
-      <div class="obNav">
-        <button type="button" class="ghost" id="obBack">Back</button>
-        <span class="obDots" aria-hidden="true"><i class="on"></i><i></i><i></i></span>
-        <button type="button" class="primary" id="obNext">Next</button>
+      <div class="muFoot">
+        <span class="small muted" id="muStore"></span>
+        <meter id="muMeter" min="0" max="1" value="0" aria-label="Browser storage used"></meter>
+        <button type="button" class="ghost" id="muClear">Clear all saved</button>
+        <button type="button" class="ghost" id="muCredits">Credits</button>
       </div>
     </div>
   </div>
@@ -441,7 +438,7 @@
     <div class="modalCard">
       <h3 id="keysTitle">Keyboard shortcuts</h3>
       <div class="keyGrid" id="keyGrid"></div>
-      <div class="row end"><button type="button" class="primary" id="keysClose">Close (Esc)</button></div>
+      <div class="row end"><button type="button" class="ghost" id="keysTour">Replay tutorial</button><button type="button" class="primary" id="keysClose">Close (Esc)</button></div>
     </div>
   </div>
 
