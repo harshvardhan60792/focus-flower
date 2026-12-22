@@ -283,8 +283,8 @@ const seedLS = (page, key, val) => page.evaluate(([k, v]) => localStorage.setIte
 const workSeed = (id, topic, h, tasks, extra = {}) => { const st = new Date(); st.setHours(h, 0, 0, 0); return { id, kind: 'work', topic, date: st.getTime(), end: st.getTime() + 2400e3, type: 'work', mode: 'open', focused: 2000, total: 2400, meeting: 200, away: 0, score: 100, tasks, interruptions: [], notes: 'Reviewed the PR', nextStep: '', points: ['Reviewed the PR'], palette: 1, seed: 5, growth: 0.8, stage: 0, reviews: [], ...extra }; };
 const pngSize = (buf) => ({ sig: buf.slice(1, 4).toString('ascii'), w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) });
 
-const tourStep = (page) => page.evaluate(() => (document.querySelector('#tour').classList.contains('hidden') ? null : document.querySelector('#tour').dataset.step));
-const onStep = async (page, id) => { try { await page.waitForFunction((x) => document.querySelector('#tour').dataset.step === x && !document.querySelector('#tour').classList.contains('hidden'), id, { timeout: 6000 }); await sleep(350); return true; } catch { return false; } };
+const tourStep = (page) => page.evaluate(() => (document.querySelector('#tour')?.classList.contains('hidden') === false ? document.querySelector('#tour').dataset.step : null));
+const onStep = async (page, id) => { try { await page.waitForFunction((x) => document.querySelector('#tour')?.dataset.step === x && !document.querySelector('#tour').classList.contains('hidden'), id, { timeout: 6000 }); await sleep(350); return true; } catch { return false; } };
 const dataKeys = (page) => page.evaluate(() => ['focusflower.sessions.v1', 'focusflower.live.v1', 'focusflower.reviews.v1', 'focusflower.autobackup.v1'].filter((k) => localStorage.getItem(k) !== null));
 // the tip card must be fully on screen and must not cover the control it points at
 const placed = (page, sel) => page.evaluate((s) => {
@@ -738,7 +738,7 @@ async function camFlow() {
   await page.goto(URL); await sleep(800);
   const segs = await page.locator('#setup .camChoice button').allInnerTexts();
   check('Study home: 2-option camera control above Start', segs.length === 2 && /Focus check/.test(segs[0]) && /Timer only/.test(segs[1]), segs.join('|'));
-  check('camera hint (camera)', /Processed on this device only/.test(await page.innerText('#camHint')));
+  check('camera hint (camera)', /never leaves this device/.test(await page.innerText('#camHint')));
   await page.click('#setup .camChoice [data-v=timer]');
   check('camera hint (timer)', /counted on trust/.test(await page.innerText('#camHint')) && /Start timer/.test(await page.innerText('#startStudy')));
   await page.click('[data-v=work]'); await sleep(200);

@@ -254,7 +254,7 @@ async function startCamera() {
       A.detector.stop();
       S.cam = false; S.state = S.meeting ? 'meeting' : 'off';
       syncMirror();
-      toast('Camera not available, so continuing in honour mode.', 4000);
+      toast('Camera not available, so this session is timer only.', 4000);
     }
   }
 }

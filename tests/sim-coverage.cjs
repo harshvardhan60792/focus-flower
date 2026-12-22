@@ -19,8 +19,8 @@ const check = (n, ok, d = '') => { console.log(`${ok ? '  ok  ' : ' FAIL '} ${n}
   await page.fill('#recallText', 'Paging\nSegmentation'); await page.click('#recallDone'); await sleep(500);
   const sum = await page.innerText('#summary'); console.log(sum.replace(/\n/g, ' | '));
   await snap(page, 'reflect-lowcov');
-  const m = /Camera tracked (\d+)% of this session/.exec(sum);
-  check('3: reflect shows "Camera tracked N% of this session" (<50)', !!m && +m[1] < 50, sum);
+  const m = /camera could only track (\d+)% of this session/i.exec(sum);
+  check('3: reflect says how much the camera tracked (<50)', !!m && +m[1] < 50, sum);
   check('3: no "Strong session" claim at low coverage', !/Strong session/.test(sum) && /Check that the camera/.test(sum), sum);
   check('3: score labelled "of tracked time"', /of tracked time/.test(sum));
   check('9: reconciliation line in reflect', /on the clock/.test(sum));
