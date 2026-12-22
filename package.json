@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "postinstall": "node scripts/copy-wasm.mjs && node scripts/fetch-models.mjs",
     "e2e": "node tests/e2e.cjs",
+    "perf": "node tests/perf.cjs",
     "test:unit": "node tests/unit.mjs",
     "sim": "node tests/sim-day.cjs && node tests/sim-coverage.cjs"
   },
